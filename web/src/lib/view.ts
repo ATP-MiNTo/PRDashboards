@@ -1,5 +1,6 @@
 import type { Snapshot } from '@/api/client';
 import type { ShowMode } from './show';
+import { inSize, type SizeBucket } from './size';
 import { blockOf, groupsOf, isStale, prsById, type Filter, type Group } from './snapshot';
 
 /** Which pull requests the list shows: visible only, all with hidden ones dimmed, hidden only. */
@@ -120,6 +121,8 @@ export interface ListView {
   mode: HideMode;
   /** Ids of the repositories switched off in the sidebar. */
   off: ReadonlySet<string>;
+  /** The size tab. The stat tiles count what it leaves. */
+  size: SizeBucket;
   /** The clock (ms) that "stale" reads. */
   now: number;
 }
@@ -128,7 +131,7 @@ const count = (groups: Group[]) => groups.reduce((n, g) => n + g.ids.length, 0);
 
 /** What the stat tiles say about the list as the Show, hide and search switches leave it. */
 export function listStats(s: Snapshot, v: ListView): ListStats {
-  const base = applyHidden(groupsOf(s, 'all', v.show, v.terms, v.off, v.now), v.hidden, v.mode);
+  const base = applyHidden(groupsOf(s, 'all', v), v.hidden, v.mode);
   const byId = prsById(s);
   const out: ListStats = {
     showing: 0,
@@ -152,7 +155,29 @@ export function listStats(s: Snapshot, v: ListView): ListStats {
   out.showing =
     v.filter === 'all'
       ? count(base)
-      : count(applyHidden(groupsOf(s, v.filter, v.show, v.terms, v.off, v.now), v.hidden, v.mode));
+      : count(applyHidden(groupsOf(s, v.filter, v), v.hidden, v.mode));
+  return out;
+}
+
+/** Pull requests per size tab. */
+export type SizeCounts = Record<SizeBucket, number>;
+
+/**
+ * How many pull requests each size tab would list under the Show mode, hide mode, search, switched
+ * off repositories and tile filter of the view. The view's own size is ignored. One pass.
+ */
+export function sizeCounts(s: Snapshot, v: ListView): SizeCounts {
+  const groups = applyHidden(groupsOf(s, v.filter, { ...v, size: 'all' }), v.hidden, v.mode);
+  const byId = prsById(s);
+  const out: SizeCounts = { all: 0, small: 0, medium: 0, large: 0 };
+  for (const g of groups) {
+    for (const id of g.ids) {
+      const p = byId.get(id);
+      if (!p) continue;
+      out.all += 1;
+      for (const b of ['small', 'medium', 'large'] as const) if (inSize(p, b)) out[b] += 1;
+    }
+  }
   return out;
 }
 

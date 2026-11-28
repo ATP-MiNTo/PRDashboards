@@ -381,6 +381,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The private notes on the open pull requests
+         * @description Reads stored state only. No GitHub or Jira call, and the notes are not part of the snapshot.
+         */
+        get: operations["getNotes"];
+        /**
+         * Add notes kept in a browser, once
+         * @description Adds the given notes in one transaction. A pull request that already has a note keeps it, and ids that are not open pull requests are skipped. Returns every note. No GitHub or Jira call.
+         */
+        put: operations["importNotes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prs/{id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or delete the private note on a pull request
+         * @description Stores the trimmed text, or deletes the note when the trimmed text is empty. Returns every note, so the client needs no second request. No GitHub or Jira call, no refresh.
+         */
+        put: operations["putPrNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repos": {
         parameters: {
             query?: never;
@@ -461,6 +505,26 @@ export interface paths {
          * @description Evaluates one rule against the cached snapshot as if it had never fired. No GitHub or Jira call, and nothing is stored.
          */
         post: operations["previewRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The tickets each of several rules would move now
+         * @description Evaluates the rules, in order, against the cached snapshot as if none had ever fired. The cached tickets and the settings are read once for the whole batch. No GitHub or Jira call, and nothing is stored. Like /api/rules/preview it has a bucket of its own (120 per minute per session) and does not spend the write bucket.
+         */
+        post: operations["previewRules"];
         delete?: never;
         options?: never;
         head?: never;
@@ -580,6 +644,50 @@ export interface paths {
         post: operations["retryTransition"];
         /** Forget a failed transition */
         delete: operations["dismissRetry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The merged pull requests of a date range, newest first
+         * @description Reads stored state only, no GitHub or Jira call. Rows with mergedAt in [from, to), at most 5000 (truncated says there were more). Tickets come with the rows, so a read is two queries. Only the server writes history: a dashboard merge, a merge the poller sees, or the import.
+         */
+        get: operations["getHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The status of the history import
+         * @description The running import, else the last finished one, else idle. Reads stored state only.
+         */
+        get: operations["getHistoryImport"];
+        put?: never;
+        /**
+         * Import the merged pull requests of the past year, once
+         * @description Starts one background job that reads the pull requests assigned to the person or opened by the person that merged since the given day, two searches per calendar month window, and one Jira lookup per 100 ticket keys. It runs between refreshes, never beside one. A second call while it runs starts nothing and returns the running status. Progress is announced by the history-import event on /events. Pull requests already in history are kept as they are.
+         */
+        post: operations["startHistoryImport"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -719,6 +827,16 @@ export interface components {
             manual: components["schemas"]["TicketKey"][];
             removed: components["schemas"]["TicketKey"][];
         };
+        Notes: {
+            /** @description Each note is at most 2000 characters after trimming. The server checks that and answers 422, so the schema has no maxLength. */
+            notes: {
+                [key: string]: string;
+            };
+        };
+        NoteUpdate: {
+            /** @description At most 2000 characters after trimming (422 otherwise). Empty or blank deletes the note. */
+            text: string;
+        };
         SyncStatus: {
             running: boolean;
             /** Format: date-time */
@@ -729,6 +847,17 @@ export interface components {
             nextGithubAt: string | null;
             /** Format: date-time */
             nextJiraAt: string | null;
+            /**
+             * Format: int64
+             * @description Refreshes finished since the server started. It goes up when a refresh ends, also when it found nothing new and left the snapshot as it was.
+             */
+            refreshes?: number;
+            /**
+             * Format: int64
+             * @description The version of the current snapshot. A refresh that changes nothing keeps it, and sends no snapshot event.
+             */
+            snapshotVersion?: number;
+            rateLimit?: components["schemas"]["RateLimitUsage"];
         };
         /** @enum {string} */
         SourceState: "pending" | "ok" | "rate_limited" | "error" | "unreachable" | "disconnected";
@@ -1020,6 +1149,13 @@ export interface components {
         RulePreviewRequest: {
             rule: components["schemas"]["SyncRule"];
         };
+        RulePreviewsRequest: {
+            rules: components["schemas"]["SyncRule"][];
+        };
+        RulePreviews: {
+            /** @description One preview per rule of the request, in the same order. */
+            previews: components["schemas"]["RulePreview"][];
+        };
         PrRef: {
             prId: string;
             number: number;
@@ -1157,6 +1293,60 @@ export interface components {
             items: components["schemas"]["ActivityItem"][];
             /** Format: int64 */
             nextCursor: number | null;
+        };
+        HistoryTicket: {
+            key: string;
+            /** @description The Jira status of the ticket after the merge, null when unknown. */
+            status: string | null;
+            /** @description One of moved, left, failed. (Not an enum here, so the generated Go constants keep their names.) */
+            outcome: string;
+            /**
+             * Format: int64
+             * @description The pending retry of a failed move, for POST /api/retries/{id}.
+             */
+            retryId: number | null;
+        };
+        HistoryItem: {
+            prId: string;
+            /** @description nameWithOwner. The web builds the link from it and the number. */
+            repo: string;
+            number: number;
+            title: string;
+            author: string | null;
+            /** Format: date-time */
+            mergedAt: string;
+            additions: number | null;
+            deletions: number | null;
+            /** @description assigned and/or authored. */
+            roles: string[];
+            /** @description Who recorded it, one of dashboard, github, import. */
+            source: string;
+            tickets: components["schemas"]["HistoryTicket"][];
+        };
+        HistoryPage: {
+            items: components["schemas"]["HistoryItem"][];
+            truncated: boolean;
+        };
+        HistoryImportRequest: {
+            /**
+             * Format: date
+             * @description First day to read, YYYY-MM-DD (UTC). Default is today minus 365 days. At most 5 years back and not in the future (422).
+             */
+            since?: string;
+        };
+        HistoryImport: {
+            /** @description One of idle, running, done, failed. */
+            state: string;
+            /** Format: date */
+            since: string | null;
+            windowsDone: number;
+            windowsTotal: number;
+            /** @description Pull requests added, not counting ones history already had. */
+            imported: number;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** @description A problem code (rate_limited, not_connected, upstream_error) when state is failed. */
+            error: string | null;
         };
         Problem: {
             type: string;
@@ -1644,13 +1834,14 @@ export interface operations {
             query?: never;
             header?: {
                 "If-None-Match"?: string;
+                "Accept-Encoding"?: string;
             };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The snapshot. */
+            /** @description The snapshot, gzip compressed (Content-Encoding gzip) when Accept-Encoding allows it. The response varies on Accept-Encoding and both forms have the same ETag. */
             200: {
                 headers: {
                     /** @description The snapshot version as a quoted string. */
@@ -1778,6 +1969,79 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes by pull request id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
+            };
+        };
+    };
+    importNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Notes"];
+            };
+        };
+        responses: {
+            /** @description The notes by pull request id, as the list gives them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    putPrNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PrId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description The notes by pull request id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
@@ -1943,6 +2207,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    previewRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulePreviewsRequest"];
+            };
+        };
+        responses: {
+            /** @description One preview per rule, in the order of the request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreviews"];
                 };
             };
             422: components["responses"]["Unprocessable"];
@@ -2151,6 +2440,78 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getHistory: {
+        parameters: {
+            query: {
+                /** @description Start of the range, Unix seconds, included. */
+                from: number;
+                /** @description End of the range, Unix seconds, excluded. Must be above from, and at most 10 years after it (422 otherwise). */
+                to: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows of the range. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getHistoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryImport"];
+                };
+            };
+        };
+    };
+    startHistoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HistoryImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The import is running. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryImport"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     getActivity: {

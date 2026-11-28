@@ -65,14 +65,16 @@ sequenceDiagram
   P->>G: three GraphQL searches in parallel, assigned, authored and review requested, each paginated (one query per 50 PRs)
   P->>G: three merged PR searches (only if PRs left the open list)
   P->>P: link tickets, detect stacks (in memory)
+  Note over P: after a merge or review (TriggerAfterAction): GitHub only outside backoff, Jira only for the acted keys
   P->>J: JQL key in (...) per 100 keys (Jira interval)
   P->>S: upsert repos, prs, links (one transaction)
   P->>R: evaluate rules (pure, time passed in)
   R-->>P: firings
   P->>J: transitions for firing tickets only
   P->>S: activity + rule_firings (one transaction)
-  P->>H: snapshot version N
+  P->>H: snapshot version N (only when the snapshot changed)
   H-->>B: event: snapshot N
+  P->>H: sync-status (always, with the sync times and API usage)
   B->>P: GET /api/snapshot (If-None-Match)
 ```
 
@@ -111,7 +113,9 @@ sequenceDiagram
   Transitions are fetched only for the tickets being moved. The only single-PR call is the re-check
   before a merge.
 - One refresh at a time. Browser tabs read the snapshot and never trigger outside calls on their
-  own.
+  own. A refresh that changes nothing keeps the snapshot version and sends no snapshot event. A refresh
+  that follows a merge or a review respects the GitHub backoff and asks Jira only for the tickets it
+  moved; the person's Sync overrides the backoff.
 - At most 4 parallel outbound requests per provider. Back off on `403`, `429` and `503`.
 - Stack detection, linking and rule evaluation are O(n) passes with maps, never nested scans over
   all PRs.
@@ -120,6 +124,8 @@ sequenceDiagram
 
 - One writer (a single-connection pool). Multi-row changes run in one transaction. No per-row loops against the
   database.
+- Notes on pull requests are kept in SQLite (`pr_notes`), outside the snapshot, and are deleted by the refresh that sees
+  the pull request merged or closed ([features/notes.md](features/notes.md)). Writing a note makes no outside call.
 - Tokens and client secrets live only in the encrypted vault (its key in the OS keychain) or the passphrase-protected fallback. Never in SQLite,
   logs or API responses.
 
@@ -170,7 +176,7 @@ sequenceDiagram
 | Search | [features/search.md](features/search.md) | Built |
 | Toasts | [features/toast.md](features/toast.md) | Built |
 | Notes on pull requests | [features/notes.md](features/notes.md) | Built |
-| History view | [features/history.md](features/history.md) | Built |
+| History view (kept on the server) | [features/history.md](features/history.md) | Built |
 | Dialog, popup menu and tooltip | [features/dialog-and-popover.md](features/dialog-and-popover.md) | Built |
 | Sidebar shell | [features/sidebar-shell.md](features/sidebar-shell.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |

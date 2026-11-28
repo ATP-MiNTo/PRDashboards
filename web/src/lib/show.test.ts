@@ -10,6 +10,7 @@ import {
   roleKind,
   showCounts,
   type Role,
+  type ShowMode,
 } from './show';
 
 const withRoles = (id: string, roles: Role[]) => pr(id, 1, { roles });
@@ -134,8 +135,7 @@ describe('groupsOf with a Show mode', () => {
     withRoles('r', ['reviewer']),
     withRoles('m', ['authored', 'reviewer']),
   ]);
-  const ids = (mode: Parameters<typeof groupsOf>[2]) =>
-    groupsOf(s, 'all', mode).flatMap((g) => g.ids);
+  const ids = (mode: ShowMode) => groupsOf(s, 'all', { show: mode }).flatMap((g) => g.ids);
 
   it('keeps the pull requests of the mode, in snapshot order', () => {
     expect(ids('all')).toEqual(['a', 'o', 'b', 'r', 'm']);
@@ -153,7 +153,9 @@ describe('groupsOf with a Show mode', () => {
         roles,
         stack: { id: 's1', position: n, size: 2, parentId: null, parentNumber: null },
       });
-    const g = groupsOf(snapshot([stack(1, ['assigned']), stack(2, ['reviewer'])]), 'all', 'review');
+    const g = groupsOf(snapshot([stack(1, ['assigned']), stack(2, ['reviewer'])]), 'all', {
+      show: 'review',
+    });
     expect(g).toEqual([{ key: 's1', ids: ['s2'], stacked: true }]);
   });
 });

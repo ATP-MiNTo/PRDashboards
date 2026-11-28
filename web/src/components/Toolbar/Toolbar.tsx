@@ -12,7 +12,7 @@ const HIDE_OPTIONS: RollOption<HideMode>[] = [
   { id: 'hidden', label: 'Hidden' },
 ];
 
-const SHOW_OPTIONS: RollOption<ShowMode>[] = [
+export const SHOW_OPTIONS: RollOption<ShowMode>[] = [
   { id: 'all', label: 'All' },
   { id: 'mine', label: 'Mine', tone: 'green' },
   { id: 'review', label: 'To review', tone: 'red' },

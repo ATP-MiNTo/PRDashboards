@@ -1,6 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOW, pr, snapshot, ticket } from '@/test-fixtures';
+import { makeQueryClient } from '@/app/providers';
+import { keys } from '@/api/queries';
 import { renderWithClient } from '@/test-utils';
 import type { Snapshot } from '@/api/client';
 
@@ -16,6 +19,8 @@ const api = vi.hoisted(() => ({
   getSetup: vi.fn(),
   getRules: vi.fn(),
   getJiraOptions: vi.fn(),
+  getHistory: vi.fn(),
+  getHistoryImport: vi.fn(),
 }));
 const renders = vi.hoisted(() => new Map<string, number>());
 
@@ -90,6 +95,16 @@ beforeEach(() => {
   api.getActivity.mockResolvedValue({ items: [], nextCursor: null });
   api.getRetries.mockResolvedValue({ retries: [] });
   api.getRules.mockResolvedValue({ rules: [] });
+  api.getHistory.mockResolvedValue({ items: [], truncated: false });
+  api.getHistoryImport.mockResolvedValue({
+    state: 'idle',
+    since: null,
+    windowsDone: 0,
+    windowsTotal: 0,
+    imported: 0,
+    finishedAt: null,
+    error: null,
+  });
   api.getJiraOptions.mockResolvedValue({ statuses: [], projects: [] });
   api.getAccounts.mockResolvedValue({
     github: { connected: false, login: null, method: null, warning: null },
@@ -597,6 +612,45 @@ describe('CommandTable', () => {
     expect(within(accounts).getByText('Accounts').parentElement).toContainElement(usage);
   });
 
+  it('shows the API usage of the sync status when it is newer than the snapshot', async () => {
+    api.getSnapshot.mockResolvedValue(
+      snapshot(rows(), {
+        sources: {
+          github: {
+            state: 'ok',
+            syncedAt: '2026-11-24T11:59:00Z',
+            error: null,
+            resetAt: null,
+            rateLimit: { used: 4180, limit: 5000, resetAt: null },
+          },
+          jira: { state: 'ok', syncedAt: '2026-11-24T11:59:00Z', error: null, resetAt: null },
+          blockedOrgs: [],
+        },
+      }),
+    );
+    const client = makeQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CommandTable />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Add login');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings sidebar' }));
+    const accounts = await screen.findByRole('region', { name: 'Accounts' });
+    await within(accounts).findByText('API 4180/5000');
+    act(() =>
+      client.setQueryData(keys.syncStatus, {
+        running: false,
+        githubAt: null,
+        jiraAt: null,
+        nextGithubAt: null,
+        nextJiraAt: null,
+        rateLimit: { used: 4200, limit: 5000, resetAt: null },
+      }),
+    );
+    expect(await within(accounts).findByText('API 4200/5000')).toBeInTheDocument();
+  });
+
   it('shows no API usage while the snapshot has no rate limit', async () => {
     renderWithClient(<CommandTable />);
     await screen.findByText('Add login');
@@ -620,6 +674,29 @@ describe('CommandTable', () => {
     );
   });
 
+  it('reads the history again when the server says the import is done, or a refresh was seen', async () => {
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Add login');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await screen.findByText(/Nothing merged in this range yet/);
+    expect(api.getHistory).toHaveBeenCalledTimes(1);
+    act(() =>
+      FakeEventSource.last?.emit('history-import', {
+        state: 'running',
+        windowsDone: 1,
+        windowsTotal: 12,
+      }),
+    );
+    expect(api.getHistory).toHaveBeenCalledTimes(1);
+    act(() => FakeEventSource.last?.emit('history-import', { state: 'done', imported: 3 }));
+    await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(2));
+    act(() => FakeEventSource.last?.emit('activity', {}));
+    await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(3));
+    act(() => FakeEventSource.last?.emit('history-import', 'junk'));
+    act(() => FakeEventSource.last?.emit('snapshot', { version: 9 }));
+    await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(4));
+  });
+
   it('swaps the list for the History view and back, and the header search filters it', async () => {
     renderWithClient(<CommandTable />);
     await screen.findByText('Add login');
@@ -627,9 +704,13 @@ describe('CommandTable', () => {
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'true');
     const view = await screen.findByRole('region', { name: 'Merged pull requests' });
-    expect(within(view).getByText(/Nothing merged here yet/)).toBeInTheDocument();
+    expect(await within(view).findByText(/Nothing merged in this range yet/)).toBeInTheDocument();
     expect(screen.queryByText('Add login')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Summary' })).toBeNull();
+    // The list's stat strip is gone; the History view has its own summary of five tiles.
+    expect(screen.queryByRole('button', { name: /Ready to merge/ })).toBeNull();
+    expect(
+      within(screen.getByRole('group', { name: 'Summary' })).getAllByRole('button'),
+    ).toHaveLength(5);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('PRDashboards · History');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'false');

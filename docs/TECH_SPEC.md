@@ -271,10 +271,13 @@ against the database. `data.db` is created with mode 0600 before it is opened.
 | `pending_retries` | `id` | Failed transitions waiting for a retry: ticket, transition id, fields, last error |
 | `idempotency` | `key` | Result of a finished merge by `Idempotency-Key`: `pr_id`, `result_json`, `created_at`. Rows older than 24 hours are deleted in the transaction of the next merge |
 | `snapshot` | `id = 1` | Last full snapshot as compressed JSON, so the UI shows data immediately on start |
+| `pr_notes` | `pr_id` | Private note on a pull request: `body` (1 to 2000 characters), `updated_at`. Deleted when the PR is merged or closed ([features/notes.md](features/notes.md)) |
+| `pr_history` | `pr_id` | Merged pull requests kept forever, written only by the server: repo, number, title, author, `merged_at`, lines, `roles` JSON, `source` (`dashboard`, `github`, `import`), `recorded_at`. No foreign key to `prs` ([features/history.md](features/history.md)) |
+| `pr_history_tickets` | `pr_id, ticket_key` | Ticket of a history row: `status`, `outcome` (`moved`, `left`, `failed`). Cascade delete |
 | `sessions` | `id_hash` | Hashed session ids with `created`, `last_issued`, `expires` (8.3) |
 | `oauth_states` | `state_hash` | Pending OAuth flows: provider, bound session, PKCE verifier, expiry (5.4) |
 
-Indexes: `prs(state, repo_id)`, `ticket_links(ticket_key)`, `activity(created_at DESC)`, `idempotency(created_at)`.
+Indexes: `pr_history(merged_at)`, `pr_history_tickets(ticket_key)`, `prs(state, repo_id)`, `ticket_links(ticket_key)`, `activity(created_at DESC)`, `idempotency(created_at)`.
 
 ## 7. Domain logic
 
@@ -286,7 +289,7 @@ Resolution for each PR (pure function in `linking`):
    order and without duplicates.
 2. Manual links in `ticket_links` are added. Keys the user removed are hidden.
 3. Keys are kept only if the Jira project exists on the connected site (project keys are cached
-   from one `GET /rest/api/3/project/search` per Jira refresh), so a branch like `UTF-8` is not
+   from one `GET /rest/api/3/project/search`, cached 10 minutes per site), so a branch like `UTF-8` is not
    linked by mistake.
 4. No key: the ticket cell offers a picker that lists Jira tickets assigned to the user
    (`assignee = currentUser() AND statusCategory != Done`, one JQL, cached for the Jira interval).
@@ -528,14 +531,17 @@ Source of truth: `api/openapi.yaml`. Main operations:
 | `POST /api/session` | Exchange launch token for a session |
 | `GET /api/session` | Session info and CSRF token |
 | `GET /api/snapshot` | Full dashboard snapshot (ETag) |
-| `GET /events` | SSE: `snapshot` (new version id), `activity`, `sync-status` |
+| `GET /events` | SSE: `snapshot` (new version id), `activity`, `sync-status`, `history-import` |
 | `POST /api/sync` | Trigger a refresh now (joins the running one if any) |
 | `GET /api/tickets/{key}/transitions` | Available transitions and required fields |
 | `GET /api/tickets/assigned` | Picker source |
 | `PUT /api/prs/{id}/tickets` | Set manual links and removed keys |
+| `GET /api/notes`, `PUT /api/prs/{id}/note`, `PUT /api/notes` | Private notes on open pull requests, stored in SQLite and not in the snapshot; the last one adds notes imported once from the browser ([features/notes.md](features/notes.md)) |
 | `POST /api/prs/{id}/merge` | Merge and transition (7.7) |
 | `POST /api/prs/{id}/approve`, `POST /api/prs/{id}/request-changes`, `POST /api/prs/{id}/ready` | Review actions and mark ready, checked again on the server like the merge ([features/review-actions.md](features/review-actions.md)) |
 | `GET/PUT /api/repos`, `GET/PUT /api/repos/{id}` | Per repository: default method, branch rules, approvals required ([features/merge-method.md](features/merge-method.md), [features/review-actions.md](features/review-actions.md)) |
+| `GET /api/history?from&to` | Merged pull requests of a range (Unix seconds, at most 10 years, at most 5000 rows, `truncated`), read from SQLite, no outside call |
+| `POST /api/history/import`, `GET /api/history/import` | Start the one-time import of merged pull requests (202, one job at a time) and read its status; progress is the SSE event `history-import` |
 | `GET /api/retries` | Failed transitions waiting for a retry |
 | `POST /api/retries/{id}` | Retry a failed transition |
 | `DELETE /api/retries/{id}` | Dismiss a failed transition |
@@ -548,6 +554,7 @@ Source of truth: `api/openapi.yaml`. Main operations:
 | `GET/PUT /api/repos/{id}` | Repo default and branch rules |
 | `GET/PUT /api/rules` | Ordered sync rules (whole list, one transaction) |
 | `POST /api/rules/preview` | Tickets a draft rule would move now |
+| `POST /api/rules/previews` | The same for up to 100 rules in one call (`{rules}` answers `{previews}` in order). Both preview endpoints use their own rate bucket (120 per minute per session), not the write bucket |
 | `GET /api/jira/options` | Jira status names (one call, cached 10 minutes) and project keys (from memory) for the rule form |
 | `GET /api/activity` | Activity log, paginated |
 | `GET /oauth/{provider}/start`, `GET /oauth/{provider}/callback` | OAuth flow: start is protected, the callback is cookie-less and only redirects to `/oauth/finish/` (5.4) |
@@ -575,8 +582,11 @@ Errors use `application/problem+json` with a stable `code` (`org_blocked`, `head
    that is assigned to me and opened by me appears once, with both roles, and one that several tokens
    see appears once, from the token with the highest role on its repository, see
    [features/github-tokens.md](features/github-tokens.md)):
-   `search(query: "is:pr is:open assignee:@me archived:false", type: ISSUE, first: 50, after: $c)`, and
-   the same with `author:@me` and with `review-requested:@me` (the pull requests waiting on my review).
+   `search(query: "is:pr is:open assignee:@me archived:false", type: ISSUE, first: 50, after: $c)`, the
+   same with `author:@me -assignee:@me`, so a PR that is both assigned and opened by me is fetched once,
+   by the first search, and the same with `review-requested:@me` (the pull requests waiting on my
+   review). The query also selects `viewer { login }`, and a PR of the assigned search whose author is
+   that login gets the authored role too.
    Per PR it selects: id, number, title, url, isDraft, mergeable, mergeStateStatus, reviewDecision,
    headRefName, headRefOid, baseRefName, repository { id nameWithOwner squashMergeAllowed
    mergeCommitAllowed rebaseMergeAllowed viewerPermission }, `commits(last: 1) { commit { committedDate
@@ -603,6 +613,10 @@ No per-PR follow-up calls. The only single-PR call is the re-check right before 
 2. Project key list (7.1), once per Jira refresh.
 3. Transitions are fetched only when needed (merge panel, rule firing, retry) with
    `expand=transitions.fields`, and cached per ticket for 60 s.
+
+### 10.3a History import (one time)
+
+Started by the user, never by a timer or a browser tab. Per calendar month window: two paginated GraphQL searches (`is:pr is:merged author:@me merged:A..B` and `assignee:@me`) with a lean query; a window that reports the 1000-result cap is split in halves down to one day. Then one Jira JQL per 100 ticket keys. It runs under the refresh single flight and honours backoff and the rate-limit slowdown. Reading History makes no outside call ([features/history.md](features/history.md)).
 
 ### 10.4 Limits and backoff
 

@@ -18,10 +18,16 @@ import {
   dismissRetry,
   getActivity,
   getJiraOptions,
+  getNotes,
+  getHistory,
+  getHistoryImport,
+  startHistoryImport,
+  putNote,
   getRepos,
   putRepos,
   getRules,
   previewRule,
+  previewRules,
   putRules,
   getRetries,
   getTransitions,
@@ -46,7 +52,6 @@ import {
   type ReadyRequest,
   type RequestChangesRequest,
   type MergeRequest,
-  type MergeResult,
   type RulesUpdate,
   type SyncRule,
   type RepoSettings,
@@ -74,9 +79,11 @@ export const keys = {
   retries: ['retries'],
   activity: ['activity'],
   transitions: ['transitions'],
-  merges: ['merges'],
+  history: ['history'],
+  historyImport: ['historyImport'],
   rules: ['rules'],
   jiraOptions: ['jiraOptions'],
+  notes: ['notes'],
 } as const;
 
 export const useSyncStatus = () =>
@@ -164,6 +171,18 @@ export function useSaveTickets() {
   });
 }
 
+/** The private notes on the open pull requests. The server reads SQLite only, so a fetch makes no outside call. */
+export const useNotes = () => useQuery({ queryKey: keys.notes, queryFn: getNotes });
+
+/** Saves or deletes (empty text) one note. The response holds every note and replaces the cache, so nothing else is fetched. */
+export function useSaveNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) => putNote(id, text),
+    onSuccess: (notes) => client.setQueryData(keys.notes, notes),
+  });
+}
+
 export const useRepos = (enabled = true) =>
   useQuery({ queryKey: keys.repos, queryFn: getRepos, enabled });
 
@@ -227,52 +246,51 @@ export const useActivity = (enabled: boolean) =>
     enabled,
   });
 
-/** A merge made in this tab: the pull request as it was and the server's steps, for the History view. */
-export interface RecentMerge {
-  prId: string;
-  /** The pull request when it was merged: the snapshot drops it soon after. */
-  pr: SnapshotPr;
-  result: MergeResult;
-  /** When the server answered, in milliseconds. */
-  at: number;
-}
-
-export const useRecentMerges = <T = RecentMerge[]>(select?: (m: RecentMerge[]) => T) =>
+/**
+ * The merged pull requests of a range (Unix seconds, from included, to excluded), read from the
+ * server's database: it makes no GitHub or Jira call. Merges, retries, activity, snapshot and import
+ * events invalidate it.
+ */
+export const useHistory = (range: { from: number; to: number } | null) =>
   useQuery({
-    queryKey: keys.merges,
-    queryFn: ({ client }) => client.getQueryData<RecentMerge[]>(keys.merges) ?? [],
-    staleTime: Infinity,
-    gcTime: Infinity,
-    select,
+    queryKey: [...keys.history, range?.from ?? 0, range?.to ?? 0],
+    queryFn: () =>
+      range ? getHistory(range.from, range.to) : Promise.reject(new Error('no range')),
+    enabled: range !== null,
   });
 
-/** The History view keeps this many merges of the tab. */
-const MAX_RECENT = 50;
+/** The status of the history import: the running job, the last finished one, or idle. */
+export const useHistoryImport = () =>
+  useQuery({
+    queryKey: keys.historyImport,
+    queryFn: getHistoryImport,
+    // The event stream announces progress; while a job runs the status is also read now and then
+    // from the server's own database, in case an event was missed. No outside call.
+    refetchInterval: (q) => (q.state.data?.state === 'running' ? 5000 : false),
+  });
+
+/**
+ * Starts the import. The event stream reports the progress. The status is read again rather than
+ * stored from the answer, because a fast import can end before the answer is handled.
+ */
+export function useStartHistoryImport() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (since?: string) => startHistoryImport(since),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.historyImport }),
+  });
+}
 
 /** Merges a pull request. The key identifies one panel opening, so a repeated click replays. */
 export function useMerge() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      key,
-      body,
-    }: {
-      id: string;
-      key: string;
-      body: MergeRequest;
-      pr: SnapshotPr;
-    }) => mergePr(id, key, body),
-    onSuccess: (result, { id, pr }) =>
-      client.setQueryData<RecentMerge[]>(keys.merges, (old = []) =>
-        [{ prId: id, pr, result, at: Date.now() }, ...old.filter((m) => m.prId !== id)].slice(
-          0,
-          MAX_RECENT,
-        ),
-      ),
+    mutationFn: ({ id, key, body }: { id: string; key: string; body: MergeRequest }) =>
+      mergePr(id, key, body),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: keys.snapshot }),
+        client.invalidateQueries({ queryKey: keys.history }),
         client.invalidateQueries({ queryKey: keys.retries }),
         client.invalidateQueries({ queryKey: keys.activity }),
         client.invalidateQueries({ queryKey: keys.transitions, refetchType: 'none' }),
@@ -301,19 +319,10 @@ export function useRetryTransition() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: retryTransition,
-    onSuccess: ({ step }, id) =>
-      client.setQueryData<RecentMerge[]>(keys.merges, (old = []) =>
-        old.map((m) => ({
-          ...m,
-          result: {
-            ...m.result,
-            steps: m.result.steps.map((s) => (s.retryId === id ? step : s)),
-          },
-        })),
-      ),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: keys.snapshot }),
+        client.invalidateQueries({ queryKey: keys.history }),
         client.invalidateQueries({ queryKey: keys.retries }),
         client.invalidateQueries({ queryKey: keys.activity }),
         client.invalidateQueries({ queryKey: keys.transitions, refetchType: 'none' }),
@@ -351,11 +360,16 @@ export function useSaveRules() {
 export const usePreviewRule = () =>
   useMutation({ mutationFn: (rule: SyncRule) => previewRule(rule) });
 
-/** Previews several rules, each against the cached data. The server makes no outside call for it. */
+/**
+ * Previews several rules, each against the cached data, in one request. The server makes no outside
+ * call for it and answers one preview per rule, in order.
+ */
 export const usePreviewRules = () =>
   useMutation({
-    mutationFn: (rules: SyncRule[]) =>
-      Promise.all(rules.map(async (rule) => ({ rule, preview: await previewRule(rule) }))),
+    mutationFn: async (rules: SyncRule[]) => {
+      const { previews } = await previewRules(rules);
+      return rules.map((rule, i) => ({ rule, preview: previews[i]! }));
+    },
   });
 
 /**

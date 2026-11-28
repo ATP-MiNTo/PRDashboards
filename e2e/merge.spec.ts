@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   APP,
+  clearHistory,
   configure,
   disconnectAll,
   fakeState,
@@ -50,6 +51,7 @@ test.beforeAll(async ({ browser, request }) => {
 
 test.beforeEach(async ({ page, request }) => {
   await resetFakes(request);
+  clearHistory();
   await signIn(page, "merge");
   await page.goto(APP + "/");
   await expect(async () => {
@@ -73,7 +75,7 @@ const moveTo = async (page: Page, key: string, status: string) => {
   await page.getByRole("menuitem", { name: status, exact: true }).click();
 };
 
-// The History view replaces the list: the merges made from this page, with what became of each ticket.
+// The History view replaces the list: the merged pull requests the server recorded, with what became of each ticket.
 const openHistory = async (page: Page) => {
   await page.getByRole("button", { name: "History" }).click();
   return page.getByRole("region", { name: "Merged pull requests" });
@@ -142,9 +144,6 @@ test("a failed move is kept and retried", async ({ page, request }) => {
 
   await expect(rowOf(page, "INP-104 Invoice export")).toHaveCount(0);
   const history = await openHistory(page);
-  await expect(
-    history.getByText("Jira rejected the move: Workflow validator failed"),
-  ).toBeVisible();
   await expect(history.getByText("INP-104 did not move")).toBeVisible();
   expect((await fakeState<GitHubState>(request, "github")).merges).toBe(1);
   expect((await fakeState<JiraState>(request, "atlassian")).statuses).toEqual(

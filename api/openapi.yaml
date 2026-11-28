@@ -320,9 +320,17 @@ paths:
           schema:
             type: string
             maxLength: 128
+        - name: Accept-Encoding
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 256
       responses:
         '200':
-          description: The snapshot.
+          description: >
+            The snapshot, gzip compressed (Content-Encoding gzip) when Accept-Encoding allows it. The
+            response varies on Accept-Encoding and both forms have the same ETag.
           headers:
             ETag:
               description: The snapshot version as a quoted string.
@@ -421,6 +429,65 @@ paths:
       responses:
         '204':
           description: Saved. A snapshot event follows.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/notes:
+    get:
+      operationId: getNotes
+      summary: The private notes on the open pull requests
+      description: Reads stored state only. No GitHub or Jira call, and the notes are not part of the snapshot.
+      responses:
+        '200':
+          description: The notes by pull request id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
+    put:
+      operationId: importNotes
+      summary: Add notes kept in a browser, once
+      description: >
+        Adds the given notes in one transaction. A pull request that already has a note keeps it, and
+        ids that are not open pull requests are skipped. Returns every note. No GitHub or Jira call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notes'
+      responses:
+        '200':
+          description: The notes by pull request id, as the list gives them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/prs/{id}/note:
+    put:
+      operationId: putPrNote
+      summary: Set or delete the private note on a pull request
+      description: >
+        Stores the trimmed text, or deletes the note when the trimmed text is empty. Returns every
+        note, so the client needs no second request. No GitHub or Jira call, no refresh.
+      parameters:
+        - $ref: '#/components/parameters/PrId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteUpdate'
+      responses:
+        '200':
+          description: The notes by pull request id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -555,6 +622,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RulePreview'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/rules/previews:
+    post:
+      operationId: previewRules
+      summary: The tickets each of several rules would move now
+      description: >
+        Evaluates the rules, in order, against the cached snapshot as if none had ever fired. The
+        cached tickets and the settings are read once for the whole batch. No GitHub or Jira call,
+        and nothing is stored. Like /api/rules/preview it has a bucket of its own (120 per minute per
+        session) and does not spend the write bucket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RulePreviewsRequest'
+      responses:
+        '200':
+          description: One preview per rule, in the order of the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulePreviews'
         '422':
           $ref: '#/components/responses/Unprocessable'
   /api/prs/{id}/merge:
@@ -765,6 +856,78 @@ paths:
           description: Dismissed.
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/history:
+    get:
+      operationId: getHistory
+      summary: The merged pull requests of a date range, newest first
+      description: >
+        Reads stored state only, no GitHub or Jira call. Rows with mergedAt in [from, to), at most
+        5000 (truncated says there were more). Tickets come with the rows, so a read is two queries.
+        Only the server writes history: a dashboard merge, a merge the poller sees, or the import.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Start of the range, Unix seconds, included.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: to
+          in: query
+          required: true
+          description: End of the range, Unix seconds, excluded. Must be above from, and at most 10 years after it (422 otherwise).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: The rows of the range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/history/import:
+    get:
+      operationId: getHistoryImport
+      summary: The status of the history import
+      description: The running import, else the last finished one, else idle. Reads stored state only.
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryImport'
+    post:
+      operationId: startHistoryImport
+      summary: Import the merged pull requests of the past year, once
+      description: >
+        Starts one background job that reads the pull requests assigned to the person or opened by
+        the person that merged since the given day, two searches per calendar month window, and one
+        Jira lookup per 100 ticket keys. It runs between refreshes, never beside one. A second call
+        while it runs starts nothing and returns the running status. Progress is announced by the
+        history-import event on /events. Pull requests already in history are kept as they are.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistoryImportRequest'
+      responses:
+        '202':
+          description: The import is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryImport'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
   /api/activity:
     get:
       operationId: getActivity
@@ -1080,6 +1243,25 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/TicketKey'
+    Notes:
+      type: object
+      additionalProperties: false
+      required: [notes]
+      properties:
+        notes:
+          type: object
+          maxProperties: 500
+          description: Each note is at most 2000 characters after trimming. The server checks that and answers 422, so the schema has no maxLength.
+          additionalProperties:
+            type: string
+    NoteUpdate:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: At most 2000 characters after trimming (422 otherwise). Empty or blank deletes the note.
     SyncStatus:
       type: object
       additionalProperties: false
@@ -1103,6 +1285,20 @@ components:
           type: string
           format: date-time
           nullable: true
+        refreshes:
+          type: integer
+          format: int64
+          description: >
+            Refreshes finished since the server started. It goes up when a refresh ends, also when
+            it found nothing new and left the snapshot as it was.
+        snapshotVersion:
+          type: integer
+          format: int64
+          description: >
+            The version of the current snapshot. A refresh that changes nothing keeps it, and sends
+            no snapshot event.
+        rateLimit:
+          $ref: '#/components/schemas/RateLimitUsage'
     SourceState:
       type: string
       enum: [pending, ok, rate_limited, error, unreachable, disconnected]
@@ -1818,6 +2014,26 @@ components:
       properties:
         rule:
           $ref: '#/components/schemas/SyncRule'
+    RulePreviewsRequest:
+      type: object
+      additionalProperties: false
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/SyncRule'
+    RulePreviews:
+      type: object
+      additionalProperties: false
+      required: [previews]
+      properties:
+        previews:
+          type: array
+          description: One preview per rule of the request, in the same order.
+          items:
+            $ref: '#/components/schemas/RulePreview'
     PrRef:
       type: object
       additionalProperties: false
@@ -2141,6 +2357,109 @@ components:
           type: integer
           format: int64
           nullable: true
+    HistoryTicket:
+      type: object
+      additionalProperties: false
+      required: [key, status, outcome, retryId]
+      properties:
+        key:
+          type: string
+        status:
+          type: string
+          nullable: true
+          description: The Jira status of the ticket after the merge, null when unknown.
+        outcome:
+          type: string
+          description: One of moved, left, failed. (Not an enum here, so the generated Go constants keep their names.)
+        retryId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The pending retry of a failed move, for POST /api/retries/{id}.
+    HistoryItem:
+      type: object
+      additionalProperties: false
+      required: [prId, repo, number, title, author, mergedAt, additions, deletions, roles, source, tickets]
+      properties:
+        prId:
+          type: string
+        repo:
+          type: string
+          description: nameWithOwner. The web builds the link from it and the number.
+        number:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+          nullable: true
+        mergedAt:
+          type: string
+          format: date-time
+        additions:
+          type: integer
+          nullable: true
+        deletions:
+          type: integer
+          nullable: true
+        roles:
+          type: array
+          description: assigned and/or authored.
+          items:
+            type: string
+        source:
+          type: string
+          description: Who recorded it, one of dashboard, github, import.
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryTicket'
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+        truncated:
+          type: boolean
+    HistoryImportRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        since:
+          type: string
+          format: date
+          description: First day to read, YYYY-MM-DD (UTC). Default is today minus 365 days. At most 5 years back and not in the future (422).
+    HistoryImport:
+      type: object
+      additionalProperties: false
+      required: [state, since, windowsDone, windowsTotal, imported, finishedAt, error]
+      properties:
+        state:
+          type: string
+          description: One of idle, running, done, failed.
+        since:
+          type: string
+          format: date
+          nullable: true
+        windowsDone:
+          type: integer
+        windowsTotal:
+          type: integer
+        imported:
+          type: integer
+          description: Pull requests added, not counting ones history already had.
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+          description: A problem code (rate_limited, not_connected, upstream_error) when state is failed.
     Problem:
       type: object
       additionalProperties: false

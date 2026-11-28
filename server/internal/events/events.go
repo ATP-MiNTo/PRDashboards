@@ -24,6 +24,8 @@ const (
 	Snapshot   = "snapshot"
 	SyncStatus = "sync-status"
 	Activity   = "activity"
+	// HistoryImport announces the progress and the end of the history import.
+	HistoryImport = "history-import"
 )
 
 // Options tune the hub. Zero fields take the defaults.

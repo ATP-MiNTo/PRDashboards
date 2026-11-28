@@ -69,7 +69,7 @@ Server:
 
 - [server/internal/api/mw/problem.go](../../server/internal/api/mw/problem.go): problem writer, problem codes, `Protected` (includes `/oauth/{provider}/start`, excludes the callback), `Chain`.
 - [server/internal/api/mw/guards.go](../../server/internal/api/mw/guards.go): `HostAllowlist`, `NoCORS`, `SameOrigin` (Sec-Fetch-Site and Origin).
-- [server/internal/api/mw/ratelimit.go](../../server/internal/api/mw/ratelimit.go): token buckets, 30 per minute per session and 10 failed launches per minute for session creation.
+- [server/internal/api/mw/ratelimit.go](../../server/internal/api/mw/ratelimit.go): token buckets, 30 writes per minute per session, 120 rule previews per minute per session and 10 failed launches per minute for session creation, with idle buckets swept.
 - [server/internal/api/mw/session.go](../../server/internal/api/mw/session.go): `Identify`, `RequireSession`, `RequireCSRF`.
 - [server/internal/api/mw/body.go](../../server/internal/api/mw/body.go): content type, size, single JSON value, OpenAPI request validation (`kin-openapi`, with the spec embedded by the generator).
 - [server/internal/api/mw/headers.go](../../server/internal/api/mw/headers.go): `CSP`, `LoadScriptHashes`, `SecurityHeaders`.
@@ -96,7 +96,13 @@ Web:
 3. `RateLimit` applies to non-GET `/api/*`. The key is the session, or one shared bucket without a
    session. `POST /api/session` uses its own bucket of 10, which only failed launches spend: the
    middleware refuses while the bucket is empty and the handler spends a token when `Consume`
-   rejects the token (`mw.ChargeLaunchFailure`). Successful launches cost nothing.
+   rejects the token (`mw.ChargeLaunchFailure`). Successful launches cost nothing. The two rule
+   preview endpoints (`POST /api/rules/preview` and `/api/rules/previews`) are read-only
+   computations over cached data with no outside call, so they do not spend the write bucket of 30
+   per minute: they have a separate bucket of 120 per minute per session, and still pass Host,
+   Sec-Fetch-Site, Origin, session, CSRF, body size and schema checks. A bucket idle for a full
+   minute (a full bucket again) is dropped, swept at most once a minute while requests arrive, so
+   the maps do not grow with sessions that went away.
 4. `Validate` rejects a `GET` or `HEAD` with a body (`400 invalid_request`), reads write bodies and the
    body it hands to the schema check through a 64 KiB `MaxBytesReader`, requires a single JSON value, then runs
    `openapi3filter.ValidateRequest`. Paths missing from the spec pass to the router, which answers
@@ -121,6 +127,7 @@ None.
   `127.0.0.1:<port>` and `localhost:<port>`.
 - Every request schema in `api/openapi.yaml` sets `additionalProperties: false`. A test fails
   otherwise, because the generated strict handler does not reject unknown fields itself.
+- History is written only by the server (a merge, the poller, the import); no API creates or edits an entry. Titles are stored and shown and never logged. The CSV export is built in the browser: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return gets a single-quote prefix, and quotes, commas and newlines are escaped as RFC 4180 ([history.md](history.md)). The download is a Blob, so the CSP is unchanged.
 - Tokens, cookies, CSRF values, codes and states never reach logs. The redacting handler drops
   attributes named `authorization`, `cookie`, `set-cookie`, `x-prd-csrf`, `token`, `launch_token`,
   `session`, `code`, `state`, `secret` and `password` (case-insensitive), and, under any other key, in the message, in string values and in the text of errors (and of the panic value), replaces GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), JWT-shaped strings (`eyJ...` three dot-separated base64url segments) and any run of exactly 43
@@ -151,7 +158,7 @@ None.
 
 - [server/internal/api/api_test.go](../../server/internal/api/api_test.go): every check in the chain with a passing and a failing case (Host, OPTIONS, Sec-Fetch-Site, Origin, session, CSRF, content type, body size, invalid and unknown fields, rate limits and `Retry-After`), launch flow, cookie attributes, sliding re-issue, security headers on API, static and error responses, log hygiene, and the `additionalProperties` rule.
 - [server/internal/api/static_test.go](../../server/internal/api/static_test.go): static serving.
-- [server/internal/api/mw/mw_test.go](../../server/internal/api/mw/mw_test.go): chain order, panic recovery, access log, CSP and `csp.json` loading, rate limit rounding, validator pass-through.
+- [server/internal/api/mw/mw_test.go](../../server/internal/api/mw/mw_test.go): chain order, panic recovery, access log, CSP and `csp.json` loading, rate limit rounding, the separate preview bucket, validator pass-through; [ratelimit_internal_test.go](../../server/internal/api/mw/ratelimit_internal_test.go): eviction of idle buckets.
 - [server/internal/auth/launch_test.go](../../server/internal/auth/launch_test.go) and [session_test.go](../../server/internal/auth/session_test.go): single use, expiry, previous token, rotation, JSON launch file, forged cookies, key in the secrets store, legacy key import, revoke all.
 - [server/internal/logging/redact_test.go](../../server/internal/logging/redact_test.go): redaction of every listed key, groups and `With`, tokens inside text and error values, and the strings that must stay as they are.
 - [server/cmd/prdash/main_test.go](../../server/cmd/prdash/main_test.go): data dir modes, private file refusal, lock contention, bind address. [acl_test.go](../../server/cmd/prdash/acl_test.go) tests the DACL decision, and `acl_windows_test.go` (Windows only) the real check.

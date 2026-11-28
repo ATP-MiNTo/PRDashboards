@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/api/gen"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/backoff"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/jira"
@@ -28,7 +30,7 @@ func n1Node(i int) map[string]any {
 	return map[string]any{
 		"__typename": "PullRequest", "id": fmt.Sprintf("PR_%d", i), "number": i,
 		"title": fmt.Sprintf("Change %d", i), "url": fmt.Sprintf("https://github.com/acme/web/pull/%d", i),
-		"isDraft": false, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
+		"author": map[string]any{"login": "octocat"}, "isDraft": false, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
 		"headRefName": fmt.Sprintf("feat/INP-%d-change", i), "headRefOid": fmt.Sprintf("sha%d", i), "baseRefName": "main",
 		"repository": map[string]any{
 			"id": "R_web", "nameWithOwner": "acme/web",
@@ -42,6 +44,8 @@ func n1Node(i int) map[string]any {
 func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 	var graphql, merged, assigned, authored, reviewing, search, projects, other atomic.Int32
 	var searchedKeys atomic.Int32
+	var listed atomic.Int32 // how many pull requests are open; the rest are merged
+	listed.Store(n1PRs)
 
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -53,6 +57,15 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 		switch q := body.Variables["q"].(string); {
 		case strings.Contains(q, "is:merged"):
 			merged.Add(1)
+			nodes := []any{}
+			for i := int(listed.Load()); i < n1PRs; i++ {
+				nodes = append(nodes, map[string]any{"__typename": "PullRequest", "id": fmt.Sprintf("PR_%d", i+1), "mergedAt": "2026-11-20T10:00:00Z"})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"rateLimit": map[string]any{"limit": 5000, "cost": 1, "remaining": 4990, "resetAt": "2099-01-01T00:00:00Z"},
+				"search":    map[string]any{"issueCount": len(nodes), "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes},
+			}})
+			return
 		case q == github.OpenAssignedQuery:
 			assigned.Add(1)
 		case q == github.OpenAuthoredQuery:
@@ -64,20 +77,27 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 		if c, ok := body.Variables["cursor"].(string); ok {
 			_, _ = fmt.Sscanf(c, "C%d", &start)
 		}
-		end := min(start+50, n1PRs)
+		// Every pull request is assigned to the viewer, so the authored search (which leaves out the
+		// assigned ones) finds none.
+		total := int(listed.Load())
+		if body.Variables["q"] == github.OpenAuthoredQuery {
+			total = 0
+		}
+		end := min(start+50, total)
 		nodes := make([]any, 0, 50)
 		for i := start; i < end; i++ {
 			nodes = append(nodes, n1Node(i+1))
 		}
 		cursor := any(nil)
-		if end < n1PRs {
+		if end < total {
 			cursor = fmt.Sprintf("C%d", end)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
 			"rateLimit": map[string]any{"limit": 5000, "cost": 1, "remaining": 4990, "resetAt": "2099-01-01T00:00:00Z"},
+			"viewer":    map[string]any{"login": "octocat"},
 			"search": map[string]any{
-				"issueCount": n1PRs,
-				"pageInfo":   map[string]any{"hasNextPage": end < n1PRs, "endCursor": cursor},
+				"issueCount": total,
+				"pageInfo":   map[string]any{"hasNextPage": end < total, "endCursor": cursor},
 				"nodes":      nodes,
 			},
 		}})
@@ -139,6 +159,9 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 		t.Fatalf("prs %d github %s jira %s", len(snap.Prs), snap.Sources.Github.State, snap.Sources.Jira.State)
 	}
 	for _, row := range snap.Prs {
+		if !slices.Equal(row.Roles, []gen.SnapshotPrRoles{"assigned", "authored", "reviewer"}) {
+			t.Fatalf("row %d roles %v", row.Number, row.Roles)
+		}
 		if len(row.Tickets) != 1 || !row.Tickets[0].Found {
 			t.Fatalf("row %d tickets %+v", row.Number, row.Tickets)
 		}
@@ -146,13 +169,32 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 	wantSearches := (n1PRs + jira.ChunkSize - 1) / jira.ChunkSize
 	t.Logf("outbound requests for %d pull requests: GitHub GraphQL %d (assigned pages %d, authored pages %d, review requested pages %d, merged searches %d), Jira search %d, Jira project %d",
 		n1PRs, graphql.Load(), assigned.Load(), authored.Load(), reviewing.Load(), merged.Load(), search.Load(), projects.Load())
-	// Three open searches (assigned, authored and review requested), each 3 pages of 50, and no
-	// merged search. All return the same 120 pull requests here, so the union must still be 120 rows.
-	if graphql.Load() != 9 || assigned.Load() != 3 || authored.Load() != 3 || reviewing.Load() != 3 || merged.Load() != 0 {
-		t.Fatalf("GitHub: %d GraphQL requests (assigned %d, authored %d, review requested %d, merged %d), want 3 searches of 3 pages and no merged search",
+	// Three open searches and no merged search: the assigned and review requested ones are 3 pages
+	// of 50, the authored one (without the assigned pull requests) is empty, so its content is not
+	// fetched twice. The union is still 120 rows, authored by the viewer, so each carries all three
+	// roles.
+	if graphql.Load() != 7 || assigned.Load() != 3 || authored.Load() != 1 || reviewing.Load() != 3 || merged.Load() != 0 {
+		t.Fatalf("GitHub: %d GraphQL requests (assigned %d, authored %d, review requested %d, merged %d), want 3 assigned pages, 1 authored page, 3 review requested pages and no merged search",
 			graphql.Load(), assigned.Load(), authored.Load(), reviewing.Load(), merged.Load())
 	}
 	if int(search.Load()) != wantSearches || projects.Load() != 1 || other.Load() != 0 || searchedKeys.Load() != n1PRs {
 		t.Fatalf("Jira: search %d (want %d), projects %d, other %d, keys %d", search.Load(), wantSearches, projects.Load(), other.Load(), searchedKeys.Load())
+	}
+
+	// Five pull requests merge. One more refresh makes the three merged searches (one page each) and
+	// the three open searches, no call per pull request (the full refresh's own Jira lookup is two chunks of 100 keys), and records five history rows.
+	listed.Store(n1PRs - 5)
+	clock.Advance(time.Minute)
+	graphql.Store(0)
+	searchBefore := search.Load()
+	if err := p.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if merged.Load() != 3 || graphql.Load() != 3+7 || search.Load() != searchBefore+2 || other.Load() != 0 {
+		t.Fatalf("after merges: graphql %d merged %d jira searches %d->%d", graphql.Load(), merged.Load(), searchBefore, search.Load())
+	}
+	page, err := db.History(context.Background(), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(page.Items) != 5 || page.Items[0].Source != "github" || len(page.Items[0].Tickets) != 1 {
+		t.Fatalf("history %+v %v", page, err)
 	}
 }

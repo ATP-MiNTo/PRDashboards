@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeQueryClient } from '@/app/providers';
-import { ApiError, type RepoSettings } from '@/api/client';
+import { ApiError, type RepoSettings, type SyncRule } from '@/api/client';
 
 const api = vi.hoisted(() => ({
   approvePr: vi.fn(),
@@ -12,11 +12,19 @@ const api = vi.hoisted(() => ({
   putRepo: vi.fn(),
   getSnapshot: vi.fn(),
   getRepos: vi.fn(),
+  getNotes: vi.fn(),
+  putNote: vi.fn(),
+  previewRules: vi.fn(),
   putGithubPat: vi.fn(),
   putSetupClient: vi.fn(),
   putSettings: vi.fn(),
   revokeAllSessions: vi.fn(),
   deleteGithubToken: vi.fn(),
+  getHistory: vi.fn(),
+  getHistoryImport: vi.fn(),
+  startHistoryImport: vi.fn(),
+  mergePr: vi.fn(),
+  retryTransition: vi.fn(),
 }));
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -28,10 +36,17 @@ import {
   approvalsUpdate,
   keys,
   useApprove,
+  useHistory,
   useMarkReady,
+  useMerge,
+  useRetryTransition,
+  useStartHistoryImport,
+  useNotes,
+  usePreviewRules,
   useRemoveToken,
   useRequestChanges,
   useRevokeAll,
+  useSaveNote,
   useSaveApprovals,
   useSaveClient,
   useSavePat,
@@ -134,6 +149,63 @@ describe('approvals setting', () => {
   });
 });
 
+describe('note hooks', () => {
+  it('useNotes reads the notes once and does not touch the snapshot', async () => {
+    const { wrapper } = setup();
+    api.getNotes.mockResolvedValue({ notes: { PR_1: 'hi' } });
+    const { result } = renderHook(() => useNotes(), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual({ notes: { PR_1: 'hi' } }));
+    expect(api.getNotes).toHaveBeenCalledTimes(1);
+    expect(api.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('useSaveNote stores the response as the notes and invalidates nothing', async () => {
+    const { client, spy, wrapper } = setup();
+    api.putNote.mockResolvedValue({ notes: { PR_1: 'new', PR_2: 'kept' } });
+    const { result } = renderHook(() => useSaveNote(), { wrapper });
+    await act(() => result.current.mutateAsync({ id: 'PR_1', text: 'new' }));
+    expect(api.putNote).toHaveBeenCalledWith('PR_1', 'new');
+    expect(client.getQueryData(keys.notes)).toEqual({ notes: { PR_1: 'new', PR_2: 'kept' } });
+    expect(spy).not.toHaveBeenCalled();
+    expect(api.getNotes).not.toHaveBeenCalled();
+    expect(api.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('useSaveNote keeps the cache when the server refuses', async () => {
+    const { client, wrapper } = setup();
+    client.setQueryData(keys.notes, { notes: { PR_1: 'old' } });
+    api.putNote.mockRejectedValue(new ApiError(500, 'internal_error'));
+    const { result } = renderHook(() => useSaveNote(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 'PR_1', text: 'new' }).catch(() => {});
+    });
+    expect(client.getQueryData(keys.notes)).toEqual({ notes: { PR_1: 'old' } });
+  });
+});
+
+describe('rule previews', () => {
+  const rule = (id: string) => ({ id }) as SyncRule;
+
+  it('asks once for all rules and pairs each answer with its rule', async () => {
+    const { wrapper } = setup();
+    const a = {
+      moves: [{ ticketKey: 'INP-1', status: 'To Do', alreadyInTarget: false }],
+      waiting: [],
+    };
+    const b = { moves: [], waiting: [] };
+    api.previewRules.mockResolvedValue({ previews: [a, b] });
+    const { result } = renderHook(() => usePreviewRules(), { wrapper });
+    const rules = [rule('a'), rule('b')];
+    const out = await act(() => result.current.mutateAsync(rules));
+    expect(api.previewRules).toHaveBeenCalledTimes(1);
+    expect(api.previewRules).toHaveBeenCalledWith(rules);
+    expect(out).toEqual([
+      { rule: rules[0], preview: a },
+      { rule: rules[1], preview: b },
+    ]);
+  });
+});
+
 describe('account and settings actions', () => {
   async function run<T>(
     use: () => { mutateAsync: (v: never) => Promise<unknown> },
@@ -190,5 +262,45 @@ describe('account and settings actions', () => {
       c.setQueryData(keys.syncStatus, { running: true }),
     );
     expect(client.getQueryData(keys.syncStatus)).toEqual({ running: true });
+  });
+});
+
+describe('history hooks', () => {
+  it('reads one range and waits while there is none', async () => {
+    const { wrapper } = setup();
+    api.getHistory.mockResolvedValue({ items: [], truncated: false });
+    const { result, rerender } = renderHook(
+      ({ range }: { range: { from: number; to: number } | null }) => useHistory(range),
+      { wrapper, initialProps: { range: null as { from: number; to: number } | null } },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(api.getHistory).not.toHaveBeenCalled();
+    rerender({ range: { from: 10, to: 20 } });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.getHistory).toHaveBeenCalledWith(10, 20);
+  });
+
+  it('a merge and a retry read the history again, success or not', async () => {
+    const { spy, wrapper } = setup();
+    api.mergePr.mockResolvedValue({ steps: [] });
+    api.retryTransition.mockRejectedValue(new ApiError(409, 'transition_unavailable'));
+    const merge = renderHook(() => useMerge(), { wrapper });
+    await act(() => merge.result.current.mutateAsync({ id: 'PR_1', key: 'k', body: {} as never }));
+    expect(invalidated(spy)).toContain(JSON.stringify(keys.history));
+    spy.mockClear();
+    const retry = renderHook(() => useRetryTransition(), { wrapper });
+    await act(async () => {
+      await retry.result.current.mutateAsync(5).catch(() => {});
+    });
+    expect(invalidated(spy)).toContain(JSON.stringify(keys.history));
+  });
+
+  it('starting the import reads the status again instead of trusting the answer', async () => {
+    const { spy, wrapper } = setup();
+    api.startHistoryImport.mockResolvedValue({ state: 'running', windowsTotal: 12 });
+    const { result } = renderHook(() => useStartHistoryImport(), { wrapper });
+    await act(() => result.current.mutateAsync('2026-01-01'));
+    expect(api.startHistoryImport).toHaveBeenCalledWith('2026-01-01');
+    expect(invalidated(spy)).toEqual([JSON.stringify(keys.historyImport)]);
   });
 });

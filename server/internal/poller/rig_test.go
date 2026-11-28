@@ -28,11 +28,31 @@ type countingStore struct {
 	refreshes    int
 	snapshotOnly int
 	syncWrites   int
+	syncReads    int
+	prunes       int
+	settingReads int
+}
+
+func (s *countingStore) SyncState(ctx context.Context, since time.Time, justMerged []string) (store.SyncState, error) {
+	s.mu.Lock()
+	s.syncReads++
+	s.mu.Unlock()
+	return s.Store.SyncState(ctx, since, justMerged)
+}
+
+func (s *countingStore) GetSettings(ctx context.Context) (store.Settings, error) {
+	s.mu.Lock()
+	s.settingReads++
+	s.mu.Unlock()
+	return s.Store.GetSettings(ctx)
 }
 
 func (s *countingStore) SaveRefresh(ctx context.Context, r store.Refresh) error {
 	s.mu.Lock()
 	s.refreshes++
+	if r.Prune {
+		s.prunes++
+	}
 	s.mu.Unlock()
 	return s.Store.SaveRefresh(ctx, r)
 }
@@ -75,6 +95,21 @@ type fakeGitHub struct {
 	mergedByToken map[string]map[string]time.Time
 	openTokens    []string
 	mergedTokens  []string
+
+	// between answers MergedBetween; windows records the first and last day of every call.
+	between func(first, last time.Time) (github.SearchResult, error)
+	windows []string
+}
+
+func (f *fakeGitHub) MergedBetween(_ context.Context, _ string, first, last time.Time) (github.SearchResult, error) {
+	f.mu.Lock()
+	f.windows = append(f.windows, first.Format("2006-01-02")+".."+last.Format("2006-01-02"))
+	fn := f.between
+	f.mu.Unlock()
+	if fn == nil {
+		return github.SearchResult{}, nil
+	}
+	return fn(first, last)
 }
 
 func (f *fakeGitHub) SearchOpen(_ context.Context, token string) (github.SearchResult, error) {

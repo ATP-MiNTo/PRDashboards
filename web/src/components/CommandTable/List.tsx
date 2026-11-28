@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MergeResult, Snapshot, SnapshotPr } from '@/api/client';
-import { useSnapshot } from '@/api/queries';
+import { useNotes, useSnapshot } from '@/api/queries';
 import { mergeSummary } from '@/lib/merge';
+import { NO_NOTES } from '@/lib/notes';
 import { groupsOf, prsById, type Group } from '@/lib/snapshot';
 import { sortGroups } from '@/lib/sort';
 import { reducedMotion } from '@/lib/storage';
@@ -116,17 +117,23 @@ export const List = memo(function List({
   onConnect: () => void;
 }) {
   const { filter, terms, sort, reversed, mode, show, hidden, toggleHidden, pageSize, page } = prefs;
-  const { off, notes, setNote } = prefs;
+  const { off, size } = prefs;
+  const notes = useNotes().data?.notes ?? NO_NOTES;
   // Merged cards stay in the list while their launch plays, even after the snapshot dropped them.
   const [playing, setPlaying] = useState<ReadonlyMap<string, Playing>>(new Map());
   const wheres = useMemo(() => [...playing.values()].map((p) => p.where), [playing]);
   const select = useCallback(
     (s: Snapshot) => {
       const byId = prsById(s);
-      const groups = sortGroups(groupsOf(s, filter, show, terms, off, now), byId, sort, reversed);
+      const groups = sortGroups(
+        groupsOf(s, filter, { show, terms, off, size, now }),
+        byId,
+        sort,
+        reversed,
+      );
       return pinLaunched(applyHidden(groups, hidden, mode), wheres, byId);
     },
-    [filter, terms, sort, reversed, show, off, hidden, mode, wheres, now],
+    [filter, terms, sort, reversed, show, off, size, hidden, mode, wheres, now],
   );
   const groups = useSnapshot<Group[]>(select).data ?? NO_GROUPS;
   const toast = useToast();
@@ -235,7 +242,6 @@ export const List = memo(function List({
         motion={m}
         onHide={hide}
         note={notes[id]}
-        onNote={setNote}
         launch={playing.get(id)}
         onMerged={merged}
       />

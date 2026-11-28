@@ -33,6 +33,9 @@ import { Sidebar } from '../Shell/Sidebar';
 import { SidebarAccounts } from '../Shell/SidebarAccounts';
 import { useScrolled, useSidebar } from '../Shell/useSidebar';
 import { ToastProvider } from '../Toast/Toast';
+import { sizeCounts } from '@/lib/view';
+import { SizeTabs } from '../Toolbar/SizeTabs';
+import { useNoteImport } from './useNoteImport';
 import { useNow } from './useNow';
 import { useSnapshotEvents } from './useSnapshotEvents';
 import { useStripOut } from './useStripOut';
@@ -40,6 +43,7 @@ import { useStripOut } from './useStripOut';
 const NO_IDS: string[] = [];
 const selectIds = (s: Snapshot) => s.prs.map((p) => p.id);
 const HISTORY_TITLE = 'PRDashboards · History';
+const NO_SIZE_COUNTS = { all: 0, small: 0, medium: 0, large: 0 };
 /** How often the clock of the Stale filter ticks. */
 export const STALE_TICK_MS = 3_600_000;
 /** How long after the page is drawn the code of the History view is fetched. */
@@ -97,7 +101,8 @@ export function CommandTable() {
   const theme = useTheme(); // keeps the mode on <html> in step with the setting
   const ids = useSnapshot(selectIds).data ?? NO_IDS;
   const prefs = useListPrefs(ids);
-  const { filter, show, terms, hidden, mode, off, setFilter, setOff } = prefs;
+  useNoteImport(ids);
+  const { filter, show, terms, hidden, mode, off, size, setFilter, setOff } = prefs;
   const selectShown = useCallback((s: Snapshot) => showCounts(s, off), [off]);
   const selectListed = useCallback(
     (s: Snapshot) => s.prs.filter((p) => !off.has(p.repo.id)).map((p) => p.id),
@@ -120,9 +125,11 @@ export function CommandTable() {
   // not render again every minute. Times shown on a card tick on their own.
   const now = useNow(STALE_TICK_MS);
   const view = useMemo(
-    () => ({ filter, show, terms, hidden, mode, off, now }),
-    [filter, show, terms, hidden, mode, off, now],
+    () => ({ filter, show, terms, hidden, mode, off, size, now }),
+    [filter, show, terms, hidden, mode, off, size, now],
   );
+  const selectSizes = useCallback((s: Snapshot) => sizeCounts(s, view), [view]);
+  const sizes = useSnapshot(selectSizes).data ?? NO_SIZE_COUNTS;
   const stats = useListStats(view);
   // Once the strip has scrolled away, the same tiles show in the right header pill.
   const strip = useStripOut();
@@ -215,7 +222,13 @@ export function CommandTable() {
                 <OrgBanner snapshot={data} />
                 {history ? (
                   <Suspense fallback={null}>
-                    <HistoryView terms={terms} />
+                    <HistoryView
+                      terms={terms}
+                      show={prefs.show}
+                      onShow={prefs.setShow}
+                      size={prefs.size}
+                      onSize={prefs.setSize}
+                    />
                   </Suspense>
                 ) : (
                   <>
@@ -227,6 +240,7 @@ export function CommandTable() {
                         stripRef={strip.ref}
                       />
                     )}
+                    <SizeTabs value={size} onChange={prefs.setSize} counts={sizes} />
                     <Toolbar
                       sort={prefs.sort}
                       reversed={prefs.reversed}

@@ -1,0 +1,58 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "data": {
+      "rateLimit": {
+        "limit": 5000,
+        "cost": 1,
+        "remaining": 4970,
+        "resetAt": "2026-11-24T10:00:00Z"
+      },
+      "search": {
+        "issueCount": 3,
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "C2"
+        },
+        "nodes": [
+          {
+            "__typename": "PullRequest",
+            "id": "PR_1",
+            "number": 1,
+            "title": "INP-1 change",
+            "mergedAt": "2026-03-04T10:00:00Z",
+            "additions": 11,
+            "deletions": 1,
+            "headRefName": "feat/INP-1",
+            "author": {
+              "login": "ana"
+            },
+            "repository": {
+              "id": "R_web",
+              "nameWithOwner": "acme/web"
+            }
+          },
+          {
+            "__typename": "PullRequest",
+            "id": "PR_2",
+            "number": 2,
+            "title": "INP-2 change",
+            "mergedAt": "2026-03-04T10:00:00Z",
+            "additions": 12,
+            "deletions": 2,
+            "headRefName": "feat/INP-2",
+            "author": null,
+            "repository": {
+              "id": "R_web",
+              "nameWithOwner": "acme/web"
+            }
+          },
+          {
+            "__typename": "Issue"
+          }
+        ]
+      }
+    }
+  }
+}

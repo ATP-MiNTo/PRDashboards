@@ -124,6 +124,9 @@ describe('api client operations', () => {
     ['getSettings', [], 'GET', '/api/settings', undefined],
     ['getSetup', [], 'GET', '/api/setup', undefined],
     ['getJiraOptions', [], 'GET', '/api/jira/options', undefined],
+    ['getNotes', [], 'GET', '/api/notes', undefined],
+    ['putNote', ['PR/1', 'hello'], 'PUT', '/api/prs/PR%2F1/note', { text: 'hello' }],
+    ['importNotes', [{ a: 'one' }], 'PUT', '/api/notes', { notes: { a: 'one' } }],
     [
       'putRepos',
       [
@@ -162,7 +165,12 @@ describe('api client operations', () => {
     fetchMock.mockResolvedValueOnce(json(session));
     await getSession();
     fetchMock.mockImplementationOnce(async () =>
-      method === 'GET' || name === 'putGithubPat' || name === 'checkAccount' || name === 'putRepos'
+      method === 'GET' ||
+      name === 'putGithubPat' ||
+      name === 'checkAccount' ||
+      name === 'putRepos' ||
+      name === 'putNote' ||
+      name === 'importNotes'
         ? json({})
         : new Response(null, { status: 204 }),
     );
@@ -173,6 +181,19 @@ describe('api client operations', () => {
     expect(init?.method).toBe(method);
     expect(init?.credentials).toBe('same-origin');
     expect(init?.body).toBe(body === undefined ? undefined : JSON.stringify(body));
+  });
+
+  it('previews all rules with one POST /api/rules/previews', async () => {
+    fetchMock.mockResolvedValueOnce(json(session));
+    await getSession();
+    fetchMock.mockResolvedValueOnce(json({ previews: [] }));
+    const rules = [{ id: 'a' }, { id: 'b' }] as client.SyncRule[];
+    await expect(client.previewRules(rules)).resolves.toEqual({ previews: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe('/api/rules/previews');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ rules }));
   });
 
   it('puts the settings and returns the saved ones', async () => {

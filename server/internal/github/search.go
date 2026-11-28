@@ -39,13 +39,18 @@ var (
 //go:embed merged_prs.graphql
 var mergedPRsQuery string
 
+//go:embed import_prs.graphql
+var importPRsQuery string
+
 const (
 	// OpenAssignedQuery is the search for open pull requests assigned to the viewer. With
 	// OpenAuthoredQuery and OpenReviewQuery it makes the three searches of TECH_SPEC 10.2, and the
 	// dashboard lists the union.
 	OpenAssignedQuery = "is:pr is:open assignee:@me archived:false"
-	// OpenAuthoredQuery is the search for open pull requests opened by the viewer.
-	OpenAuthoredQuery = "is:pr is:open author:@me archived:false"
+	// OpenAuthoredQuery is the search for open pull requests opened by the viewer and not assigned
+	// to the viewer. The ones that are also assigned come back from OpenAssignedQuery with the
+	// viewer as their author, so GitHub does not send their content twice.
+	OpenAuthoredQuery = "is:pr is:open author:@me -assignee:@me archived:false"
 	// OpenReviewQuery is the search for open pull requests the viewer is asked to review.
 	OpenReviewQuery = "is:pr is:open review-requested:@me archived:false"
 	// SearchCap is the number of results GitHub's search returns at most.
@@ -148,6 +153,8 @@ type PR struct {
 	ReviewRequests   []string
 	// Author is the login of the user who opened the pull request, empty for a deleted account.
 	Author string
+	// MergedAt is set by the history import search only.
+	MergedAt *time.Time
 	// UpdatedAt is when the pull request last changed on GitHub; Additions and Deletions are the
 	// lines of its diff. They come with the search, without an extra call.
 	UpdatedAt *time.Time
@@ -181,6 +188,8 @@ type SearchResult struct {
 	Blocked    []OrgBlocked
 	Errors     []string
 	Requests   int
+	// Viewer is the login of the token's user, which the search answers carry (`viewer { login }`).
+	Viewer string
 }
 
 // MergedResult maps the id of a merged pull request to when it was merged.
@@ -206,6 +215,9 @@ type searchPage struct {
 			Remaining int       `json:"remaining"`
 			ResetAt   time.Time `json:"resetAt"`
 		} `json:"rateLimit"`
+		Viewer struct {
+			Login string `json:"login"`
+		} `json:"viewer"`
 		Search struct {
 			IssueCount int `json:"issueCount"`
 			PageInfo   struct {
@@ -331,9 +343,17 @@ func (c *Client) SearchOpen(ctx context.Context, token string) (SearchResult, er
 
 // searchOpenQuery runs one paginated open pull request search.
 func (c *Client) searchOpenQuery(ctx context.Context, token, q string) (SearchResult, error) {
+	return c.searchPRs(ctx, token, openPRsQuery, q)
+}
+
+// searchPRs runs one paginated search with the given document and collects its pull requests.
+func (c *Client) searchPRs(ctx context.Context, token, doc, q string) (SearchResult, error) {
 	var res SearchResult
-	err := c.paginate(ctx, token, openPRsQuery, q, &res.Requests, &res.RateLimit, func(p *searchPage, _ int, h http.Header) error {
+	err := c.paginate(ctx, token, doc, q, &res.Requests, &res.RateLimit, func(p *searchPage, _ int, h http.Header) error {
 		res.Total = p.Data.Search.IssueCount
+		if res.Viewer == "" {
+			res.Viewer = p.Data.Viewer.Login
+		}
 		res.Blocked = mergeBlocked(res.Blocked, blockedOf(h, p.Errors))
 		res.Errors = append(res.Errors, otherErrors(p.Errors)...)
 		for _, raw := range p.Data.Search.Nodes {
@@ -347,6 +367,30 @@ func (c *Client) searchOpenQuery(ctx context.Context, token, q string) (SearchRe
 	}, &res.Incomplete)
 	res.Capped = res.Total > SearchCap
 	return res, err
+}
+
+// MergedBetween searches the pull requests merged from the first to the last day, both included
+// and read as UTC dates, that were assigned to the token's user and that the token's user opened:
+// two concurrent searches with the lean import query (no checks or reviews), merged by node id with
+// Roles set, like SearchOpen. Capped is set when either search has more results than GitHub returns,
+// so the caller can ask again for a smaller window.
+func (c *Client) MergedBetween(ctx context.Context, token string, first, last time.Time) (SearchResult, error) {
+	span := " merged:" + first.UTC().Format("2006-01-02") + ".." + last.UTC().Format("2006-01-02")
+	var res [2]SearchResult
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i, q := range []string{"is:pr is:merged assignee:@me" + span, "is:pr is:merged author:@me" + span} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i], errs[i] = c.searchPRs(ctx, token, importPRsQuery, q)
+		}()
+	}
+	wg.Wait()
+	if err := pickError(errs[:]); err != nil {
+		return SearchResult{}, err
+	}
+	return mergeSearches(res[0], res[1], SearchResult{}), nil
 }
 
 // pickError returns the error of a set of concurrent searches: a rejected token first, then a
@@ -373,7 +417,8 @@ func pickError(errs []error) error {
 
 // mergeSearches unions the assigned (a), authored (b) and review requested (r) results in one
 // pass, deduplicating pull requests by node id in O(n) and recording in Roles which search found
-// each.
+// each. The authored search leaves out the pull requests assigned to the viewer, so a pull request
+// of the assigned search whose author is the viewer also gets the authored role.
 func mergeSearches(a, b, r SearchResult) SearchResult {
 	out := SearchResult{
 		PRs:        make([]PR, 0, len(a.PRs)+len(b.PRs)+len(r.PRs)),
@@ -384,6 +429,7 @@ func mergeSearches(a, b, r SearchResult) SearchResult {
 		Blocked:    mergeBlocked(mergeBlocked(slices.Clone(a.Blocked), b.Blocked), r.Blocked),
 		RateLimit:  mergeRateLimit(mergeRateLimit(a.RateLimit, b.RateLimit), r.RateLimit),
 	}
+	out.Viewer = cmp.Or(a.Viewer, b.Viewer, r.Viewer)
 	at := make(map[string]int, len(a.PRs)+len(b.PRs)+len(r.PRs))
 	for _, src := range []struct {
 		prs  []PR
@@ -398,6 +444,9 @@ func mergeSearches(a, b, r SearchResult) SearchResult {
 			}
 			at[p.ID] = len(out.PRs)
 			p.Roles = []string{src.role}
+			if src.role == RoleAssigned && out.Viewer != "" && strings.EqualFold(p.Author, out.Viewer) {
+				p.Roles = append(p.Roles, RoleAuthored)
+			}
 			out.PRs = append(out.PRs, p)
 		}
 	}
@@ -673,6 +722,7 @@ func (n rawPR) pr() PR {
 			SquashAllowed: n.Repository.SquashMergeAllowed, MergeAllowed: n.Repository.MergeCommitAllowed,
 			RebaseAllowed: n.Repository.RebaseMergeAllowed, ViewerPermission: n.Repository.ViewerPermission,
 		},
+		MergedAt:  n.MergedAt,
 		UpdatedAt: n.UpdatedAt, Additions: n.Additions, Deletions: n.Deletions,
 		CI: CI{State: CINone},
 	}

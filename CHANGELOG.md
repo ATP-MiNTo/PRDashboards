@@ -6,6 +6,60 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.6.0] - 2026-11-28
+
+### Added
+
+- History is now kept on the server, forever, in two new tables (migration 0011). Every pull request of mine that
+  merges is recorded: a merge from the dashboard (with what became of each Jira ticket), a merge the poller sees
+  (including merges made on GitHub, with no extra GitHub call), and the new one-time import. Only the server writes
+  it, and there is no way to edit an entry.
+- New endpoints `GET /api/history`, `POST /api/history/import` and `GET /api/history/import`, and the SSE event
+  `history-import`. The import reads merged pull requests month by month (two searches per month, split when a month
+  reports the 1000-result cap) and the Jira statuses in one lookup per 100 keys.
+- The History view has a date range (Today, 7, 30 and 90 days, This year, Last 12 months, All time or custom dates),
+  size tabs, the Show switch, five summary tiles (Total PRs, Requested, Mine, Tickets, Moves failed) that collapse to a bar under the header on scroll, and an Export
+  menu with a PRs CSV and a Tickets CSV built in the browser (cells that could run as formulas are quoted).
+- An "Import past year" button, with progress ("Importing 4 of 12 months") and a toast when it finishes.
+
+### Changed
+
+- History no longer empties on reload. It no longer lists queued merges, a failed delete-branch step or the message
+  of a failed step; the activity log keeps those.
+
+## [2.5.0] - 2026-11-28
+
+### Added
+
+- Notes on pull requests are now kept on the server, in the local database, so every browser sees them. New endpoints
+  `GET /api/notes`, `PUT /api/prs/{id}/note` and `PUT /api/notes`. A note write makes no GitHub or Jira call and does
+  not refresh the snapshot.
+- Notes that were kept in the browser are imported once: on the first load the notes for listed pull requests that the
+  server has none for are sent in sequential requests of at most 100 notes, and the browser copy is removed after the server accepted them.
+- Size tabs above the list (All, Small under 100 lines, Medium 100 to 400, Large over 400) with a count on each. They
+  narrow the list and the stat tiles, and the choice is remembered in the browser.
+
+### Changed
+
+- A note is deleted when its pull request is merged or closed. Before, it stayed in the browser until the next change.
+- A note that cannot be saved shows a toast and keeps the dialog open with the text.
+
+## [2.4.6] - 2026-11-28
+
+### Changed
+
+- Rule previews are one request (`POST /api/rules/previews`) for all rules, and both preview endpoints have their own
+  rate limit of 120 per minute, so editing rules no longer uses up the budget of Merge and Approve.
+- A refresh that changes nothing keeps the snapshot version, writes no snapshot and sends no snapshot event. The sync
+  times, the API usage and the refresh count reach the browser on the sync status.
+- `GET /api/snapshot` serves the stored gzip when the browser accepts it.
+- After a merge or a review the refresh skips GitHub while it is in backoff and asks Jira only for the tickets the merge
+  moved. The Sync button still overrides the backoff.
+- The authored search leaves out pull requests assigned to you, so GitHub no longer returns the same pull request twice.
+- The Jira project list is cached for 10 minutes. Expired transitions and idle rate limit buckets are dropped.
+- Merged and closed pull requests, activity and spent rule firings older than 90 days are pruned, and a new index
+  serves the merged pull request lookup of the status sync rules.
+
 ## [2.4.5] - 2026-11-28
 
 ### Security

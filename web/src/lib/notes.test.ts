@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { NOTE_MAX, notePreview, parseNotes, pruneNotes, withNote } from './notes';
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_NOTES,
+  NOTE_MAX,
+  importChunks,
+  importable,
+  notePreview,
+  parseNotes,
+} from './notes';
 
 describe('parseNotes', () => {
   it('reads an object of strings and drops everything else', () => {
@@ -29,40 +37,14 @@ describe('parseNotes', () => {
   });
 });
 
-describe('pruneNotes', () => {
-  const notes = { a: 'one', b: 'two' };
-
-  it('drops the notes of pull requests that are gone', () => {
-    expect(pruneNotes(notes, ['b', 'c'])).toEqual({ b: 'two' });
+describe('importable', () => {
+  it('keeps the notes of listed pull requests that the server has no note for', () => {
+    const local = { a: 'one', b: 'two', gone: 'old', c: 'three' };
+    expect(importable(local, { b: 'server' }, ['a', 'b', 'c'])).toEqual({ a: 'one', c: 'three' });
   });
 
-  it('returns the same object when nothing goes, so a render stays equal', () => {
-    expect(pruneNotes(notes, ['a', 'b'])).toBe(notes);
-  });
-
-  it('prunes nothing while the list is still empty', () => {
-    expect(pruneNotes(notes, [])).toBe(notes);
-  });
-});
-
-describe('withNote', () => {
-  it('sets, trims and replaces a note', () => {
-    expect(withNote({}, 'a', '  hello  ')).toEqual({ a: 'hello' });
-    expect(withNote({ a: 'old', b: 'keep' }, 'a', 'new')).toEqual({ a: 'new', b: 'keep' });
-  });
-
-  it('removes the note when the text is empty', () => {
-    expect(withNote({ a: 'old', b: 'keep' }, 'a', '   ')).toEqual({ b: 'keep' });
-  });
-
-  it('does not change the notes it was given', () => {
-    const notes = Object.freeze({ a: 'one' });
-    withNote(notes, 'a', 'two');
-    expect(notes).toEqual({ a: 'one' });
-  });
-
-  it('cuts a text that is too long', () => {
-    expect(withNote({}, 'a', 'y'.repeat(NOTE_MAX + 1)).a).toHaveLength(NOTE_MAX);
+  it('is empty when nothing is listed yet', () => {
+    expect(importable({ a: 'one' }, {}, [])).toEqual({});
   });
 });
 
@@ -70,5 +52,32 @@ describe('notePreview', () => {
   it('is the first 60 characters of the trimmed note', () => {
     expect(notePreview('  short  ')).toBe('short');
     expect(notePreview('a'.repeat(100))).toBe('a'.repeat(60));
+  });
+});
+
+describe('importChunks', () => {
+  it('is empty for no notes and one chunk for a few', () => {
+    expect(importChunks({})).toEqual([]);
+    expect(importChunks({ a: 'x', b: 'y' })).toEqual([{ a: 'x', b: 'y' }]);
+  });
+
+  it('keeps every chunk under the entry and byte limits and loses nothing', () => {
+    const big = Object.fromEntries(
+      Array.from({ length: 500 }, (_, i) => [`PR_${i}`, 'é'.repeat(NOTE_MAX)]),
+    );
+    const chunks = importChunks(big);
+    expect(chunks.length).toBeGreaterThan(5);
+    for (const c of chunks) {
+      expect(Object.keys(c).length).toBeLessThanOrEqual(IMPORT_MAX_NOTES);
+      expect(new TextEncoder().encode(JSON.stringify({ notes: c })).length).toBeLessThan(
+        IMPORT_MAX_BYTES + 100,
+      );
+    }
+    expect(Object.assign({}, ...chunks)).toEqual(big);
+  });
+
+  it('splits by count for many small notes', () => {
+    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`P${i}`, 'n']));
+    expect(importChunks(many).map((c) => Object.keys(c).length)).toEqual([100, 100, 50]);
   });
 });

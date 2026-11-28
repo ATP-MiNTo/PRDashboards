@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { SyncStatus } from '@/api/client';
+import type { HistoryImport, SyncStatus } from '@/api/client';
 import { keys } from '@/api/queries';
 
 /** The Web Lock one tab holds while it owns the event stream. */
@@ -12,6 +12,7 @@ type Message =
   | { type: 'snapshot' }
   | { type: 'activity' }
   | { type: 'sync-status'; data: SyncStatus }
+  | { type: 'history-import'; data: HistoryImport }
   /** A tab that just joined asks for the last sync status, which the server replays only to the stream's owner. */
   | { type: 'hello' };
 
@@ -19,11 +20,16 @@ function isSyncStatus(v: unknown): v is SyncStatus {
   return typeof v === 'object' && v !== null && typeof (v as SyncStatus).running === 'boolean';
 }
 
+function isHistoryImport(v: unknown): v is HistoryImport {
+  return typeof v === 'object' && v !== null && typeof (v as HistoryImport).state === 'string';
+}
+
 function parseMessage(v: unknown): Message | null {
   if (typeof v !== 'object' || v === null) return null;
   const m = v as { type?: unknown; data?: unknown };
   if (m.type === 'snapshot' || m.type === 'activity' || m.type === 'hello') return { type: m.type };
   if (m.type === 'sync-status' && isSyncStatus(m.data)) return { type: m.type, data: m.data };
+  if (m.type === 'history-import' && isHistoryImport(m.data)) return { type: m.type, data: m.data };
   return null;
 }
 
@@ -32,10 +38,17 @@ function apply(client: QueryClient, m: Message): void {
   switch (m.type) {
     case 'snapshot':
       void client.invalidateQueries({ queryKey: keys.snapshot });
+      // A refresh may have seen a merge made on GitHub; the history read is local and cheap.
+      void client.invalidateQueries({ queryKey: keys.history });
       break;
     case 'activity':
       void client.invalidateQueries({ queryKey: keys.activity });
       void client.invalidateQueries({ queryKey: keys.retries });
+      void client.invalidateQueries({ queryKey: keys.history });
+      break;
+    case 'history-import':
+      client.setQueryData(keys.historyImport, m.data);
+      if (m.data.state === 'done') void client.invalidateQueries({ queryKey: keys.history });
       break;
     case 'sync-status':
       client.setQueryData(keys.syncStatus, m.data);
@@ -50,6 +63,14 @@ function openStream(onEvent: (m: Message) => void): () => void {
   const source = new EventSource('/events');
   source.addEventListener('snapshot', () => onEvent({ type: 'snapshot' }));
   source.addEventListener('activity', () => onEvent({ type: 'activity' }));
+  source.addEventListener('history-import', (e) => {
+    try {
+      const data: unknown = JSON.parse((e as MessageEvent<string>).data);
+      if (isHistoryImport(data)) onEvent({ type: 'history-import', data });
+    } catch {
+      // A malformed event is ignored; the next one replaces it.
+    }
+  });
   source.addEventListener('sync-status', (e) => {
     try {
       const data: unknown = JSON.parse((e as MessageEvent<string>).data);

@@ -1,6 +1,7 @@
 import type { Approvals, Check, Snapshot, SnapshotPr, SourceStatus } from '@/api/client';
 import { matchesSearch } from './search';
 import { inShow, type ShowMode } from './show';
+import { inSize, type SizeBucket } from './size';
 
 const ORG = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^[A-Za-z0-9._-]{1,100}$/;
@@ -188,19 +189,26 @@ export interface Group {
 
 const NO_REPOS: ReadonlySet<string> = new Set();
 
+/** What besides the tile filter narrows the list. Every field is optional and means no narrowing. */
+export interface GroupOptions {
+  show?: ShowMode;
+  terms?: readonly string[];
+  /** Ids of repositories switched off in the sidebar. */
+  off?: ReadonlySet<string>;
+  size?: SizeBucket;
+  /** The clock (ms) of the "stale" filter. */
+  now?: number;
+}
+
 /**
  * Groups the filtered pull requests into rows: stacks stay together, in stack order, and everything
- * else is its own group. Only pull requests the Show mode lists, the search terms match and a repository
+ * else is its own group. Only pull requests the Show mode lists, the search terms match, the size tab lists and a repository
  * that is not switched off (`off`, repository ids) has are kept. The result holds ids only, so a row's data changing leaves it equal.
- * `now` (ms) is the clock of the "stale" filter.
  */
 export function groupsOf(
   s: Snapshot,
   filter: Filter,
-  show: ShowMode = 'all',
-  terms: readonly string[] = [],
-  off: ReadonlySet<string> = NO_REPOS,
-  now: number = Date.now(),
+  { show = 'all', terms = [], off = NO_REPOS, size = 'all', now = Date.now() }: GroupOptions = {},
 ): Group[] {
   const groups: Group[] = [];
   const byStack = new Map<string, Group>();
@@ -212,6 +220,7 @@ export function groupsOf(
           !off.has(p.repo.id) &&
           matches(p, filter, now) &&
           inShow(p, show) &&
+          inSize(p, size) &&
           matchesSearch(p, terms),
       )
       .map((p) => p.id),
