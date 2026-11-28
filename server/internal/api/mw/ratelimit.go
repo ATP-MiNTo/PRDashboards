@@ -1,6 +1,7 @@
 package mw
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"strconv"
@@ -42,9 +43,9 @@ func newBuckets(perMinute int) *buckets {
 	}
 }
 
-// take returns zero when the request is allowed, otherwise how long to wait.
-func (b *buckets) take(key string, now time.Time) time.Duration {
+func (b *buckets) limiter(key string, now time.Time) *rate.Limiter {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.sweep(now)
 	e, ok := b.m[key]
 	if !ok {
@@ -52,14 +53,23 @@ func (b *buckets) take(key string, now time.Time) time.Duration {
 		b.m[key] = e
 	}
 	e.last = now
-	b.mu.Unlock()
-	res := e.l.ReserveN(now, 1)
-	if d := res.DelayFrom(now); d > 0 {
-		res.CancelAt(now)
-		return d
-	}
-	return 0
+	return e.l
 }
+
+// reserve returns zero when a token is available, otherwise how long to wait. The token is
+// spent only when spend is true.
+func (b *buckets) reserve(key string, now time.Time, spend bool) time.Duration {
+	res := b.limiter(key, now).ReserveN(now, 1)
+	d := res.DelayFrom(now)
+	if d > 0 || !spend {
+		res.CancelAt(now)
+	}
+	return d
+}
+
+func (b *buckets) take(key string, now time.Time) time.Duration { return b.reserve(key, now, true) }
+
+func (b *buckets) peek(key string, now time.Time) time.Duration { return b.reserve(key, now, false) }
 
 // sweep drops the buckets idle for a full refill. It scans at most once per refill period, so the
 // cost per request is amortized constant. The caller holds mu.
@@ -89,7 +99,9 @@ func isPreview(r *http.Request) bool {
 
 // RateLimit applies a token bucket of 30 writes per minute per session (one shared bucket for
 // requests without a session), a stricter one of 10 per minute for session creation and a separate
-// one of 120 per minute per session for the rule previews. Idle buckets are dropped.
+// one of 120 per minute per session for the rule previews. Only failed launches spend a
+// session-creation token, through ChargeLaunchFailure; a request is refused while the bucket is
+// empty. Idle buckets are dropped.
 func RateLimit(clock func() time.Time) func(http.Handler) http.Handler {
 	writes := newBuckets(writeBurst)
 	creates := newBuckets(sessionBurst)
@@ -102,7 +114,10 @@ func RateLimit(clock func() time.Time) func(http.Handler) http.Handler {
 			}
 			var wait time.Duration
 			if isSessionCreate(r) {
-				wait = creates.take("", clock())
+				wait = creates.peek("", clock())
+				if wait == 0 {
+					r = r.WithContext(context.WithValue(r.Context(), chargeKey{}, func() { creates.take("", clock()) }))
+				}
 			} else {
 				key := ""
 				if s, ok := SessionFrom(r.Context()); ok {
@@ -122,5 +137,15 @@ func RateLimit(clock func() time.Time) func(http.Handler) http.Handler {
 			}
 			next.ServeHTTP(w, r)
 		})
+	}
+}
+
+type chargeKey struct{}
+
+// ChargeLaunchFailure spends one session-creation token. The handler calls it after a launch
+// token is refused, so only failed attempts are limited.
+func ChargeLaunchFailure(ctx context.Context) {
+	if f, ok := ctx.Value(chargeKey{}).(func()); ok {
+		f()
 	}
 }

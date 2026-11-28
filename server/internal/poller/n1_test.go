@@ -42,7 +42,7 @@ func n1Node(i int) map[string]any {
 // TestRefreshOfManyPullRequestsMakesNoPerRowCalls runs the real GitHub and Jira clients against
 // local servers and counts every request: 120 pull requests with 120 distinct tickets.
 func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
-	var graphql, merged, assigned, authored, search, projects, other atomic.Int32
+	var graphql, merged, assigned, authored, reviewing, search, projects, other atomic.Int32
 	var searchedKeys atomic.Int32
 
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +59,8 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 			assigned.Add(1)
 		case q == github.OpenAuthoredQuery:
 			authored.Add(1)
+		case q == github.OpenReviewQuery:
+			reviewing.Add(1)
 		}
 		start := 0
 		if c, ok := body.Variables["cursor"].(string); ok {
@@ -146,7 +148,7 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 		t.Fatalf("prs %d github %s jira %s", len(snap.Prs), snap.Sources.Github.State, snap.Sources.Jira.State)
 	}
 	for _, row := range snap.Prs {
-		if !slices.Equal(row.Roles, []gen.SnapshotPrRoles{"assigned", "authored"}) {
+		if !slices.Equal(row.Roles, []gen.SnapshotPrRoles{"assigned", "authored", "reviewer"}) {
 			t.Fatalf("row %d roles %v", row.Number, row.Roles)
 		}
 		if len(row.Tickets) != 1 || !row.Tickets[0].Found {
@@ -154,14 +156,15 @@ func TestRefreshOfManyPullRequestsMakesNoPerRowCalls(t *testing.T) {
 		}
 	}
 	wantSearches := (n1PRs + jira.ChunkSize - 1) / jira.ChunkSize
-	t.Logf("outbound requests for %d pull requests: GitHub GraphQL %d (assigned pages %d, authored pages %d, merged searches %d), Jira search %d, Jira project %d",
-		n1PRs, graphql.Load(), assigned.Load(), authored.Load(), merged.Load(), search.Load(), projects.Load())
-	// Two open searches and no merged search: the assigned one is 3 pages of 50, the authored one
-	// (without the assigned pull requests) is empty, so its content is not fetched twice. The 120
-	// rows are authored by the viewer and so carry both roles.
-	if graphql.Load() != 4 || assigned.Load() != 3 || authored.Load() != 1 || merged.Load() != 0 {
-		t.Fatalf("GitHub: %d GraphQL requests (assigned %d, authored %d, merged %d), want 3 assigned pages, 1 authored page and no merged search",
-			graphql.Load(), assigned.Load(), authored.Load(), merged.Load())
+	t.Logf("outbound requests for %d pull requests: GitHub GraphQL %d (assigned pages %d, authored pages %d, review requested pages %d, merged searches %d), Jira search %d, Jira project %d",
+		n1PRs, graphql.Load(), assigned.Load(), authored.Load(), reviewing.Load(), merged.Load(), search.Load(), projects.Load())
+	// Three open searches and no merged search: the assigned and review requested ones are 3 pages
+	// of 50, the authored one (without the assigned pull requests) is empty, so its content is not
+	// fetched twice. The union is still 120 rows, authored by the viewer, so each carries all three
+	// roles.
+	if graphql.Load() != 7 || assigned.Load() != 3 || authored.Load() != 1 || reviewing.Load() != 3 || merged.Load() != 0 {
+		t.Fatalf("GitHub: %d GraphQL requests (assigned %d, authored %d, review requested %d, merged %d), want 3 assigned pages, 1 authored page, 3 review requested pages and no merged search",
+			graphql.Load(), assigned.Load(), authored.Load(), reviewing.Load(), merged.Load())
 	}
 	if int(search.Load()) != wantSearches || projects.Load() != 1 || other.Load() != 0 || searchedKeys.Load() != n1PRs {
 		t.Fatalf("Jira: search %d (want %d), projects %d, other %d, keys %d", search.Load(), wantSearches, projects.Load(), other.Load(), searchedKeys.Load())

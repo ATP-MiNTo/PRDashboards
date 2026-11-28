@@ -2,6 +2,7 @@ package mw_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/api/mw"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/logging"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/testutil"
 )
 
@@ -47,6 +49,19 @@ func TestRecover(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "secret-detail") {
 		t.Fatal("panic not logged")
+	}
+}
+
+func TestRecoverRedactsTokensInThePanicValue(t *testing.T) {
+	const tok = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	for name, v := range map[string]any{"string": "failed with " + tok, "error": fmt.Errorf("failed with %s", tok)} {
+		var logs bytes.Buffer
+		log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(&logs, nil)))
+		h := mw.Recover(log)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(v) }))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		if strings.Contains(logs.String(), tok) || !strings.Contains(logs.String(), "failed with [redacted]") {
+			t.Errorf("%s: %s", name, logs.String())
+		}
 	}
 }
 
@@ -225,7 +240,9 @@ func TestValidateRestoresBody(t *testing.T) {
 func TestProtectedSurface(t *testing.T) {
 	cases := map[string]bool{
 		"/api": true, "/api/": true, "/api/settings": true, "/events": true,
-		"/oauth/github/start": true, "/oauth/atlassian/start": true, "/oauth/x/start": true,
+		"/api/github/pat": true, "/api/github/tokens": true, "/api/github/tokens/0a0b0c0d": true,
+		"/api/github/tokens/0a0b0c0d/check": true,
+		"/oauth/github/start":               true, "/oauth/atlassian/start": true, "/oauth/x/start": true,
 		"/oauth/github/callback": false, "/oauth/finish/": false, "/oauth//start": false,
 		"/oauth/github/start/": false, "/oauth/github/start/x": false, "/oauth/start": false,
 		"/": false, "/setup/": false, "/auth/done/": false, "/apix": false,
