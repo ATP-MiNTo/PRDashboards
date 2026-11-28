@@ -6,6 +6,21 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.5.0] - 2026-11-28
+
+### Added
+
+- Notes on pull requests are now kept on the server, in the local database, so every browser sees them. New endpoints
+  `GET /api/notes`, `PUT /api/prs/{id}/note` and `PUT /api/notes`. A note write makes no GitHub or Jira call and does
+  not refresh the snapshot.
+- Notes that were kept in the browser are imported once: on the first load the notes for listed pull requests that the
+  server has none for are sent in one request, and the browser copy is removed after the server accepted them.
+
+### Changed
+
+- A note is deleted when its pull request is merged or closed. Before, it stayed in the browser until the next change.
+- A note that cannot be saved shows a toast and keeps the dialog open with the text.
+
 ## [2.4.0] - 2026-11-27
 
 ### Changed

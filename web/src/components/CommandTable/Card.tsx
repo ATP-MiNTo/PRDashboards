@@ -96,9 +96,8 @@ interface CardProps {
   dim: boolean;
   motion: Motion;
   onHide: (id: string) => void;
-  /** The note on this pull request, kept in this browser. */
+  /** The note on this pull request, kept on the server. */
   note?: string;
-  onNote: (id: string, text: string) => void;
   /** Set while the launch of this card's merge plays. */
   launch?: Launch;
   /** Called when the server accepted a merge made from this card. */
@@ -107,7 +106,7 @@ interface CardProps {
 
 const MOTION_CLASS = { out: styles.ghostOut, in: styles.ghostIn, dim: styles.ghostDim } as const;
 
-function CardView({ id, hidden, dim, motion, onHide, note, onNote, launch, onMerged }: CardProps) {
+function CardView({ id, hidden, dim, motion, onHide, note, launch, onMerged }: CardProps) {
   const live = useSnapshotPr(id);
   const [dialog, setDialog] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -169,14 +168,7 @@ function CardView({ id, hidden, dim, motion, onHide, note, onNote, launch, onMer
           <MergeCell pr={pr} launched={launch !== undefined} onMerge={() => setDialog(true)} />
         </div>
       </div>
-      {editing && (
-        <NoteDialog
-          pr={pr}
-          note={note}
-          onSave={(text) => onNote(pr.id, text)}
-          onClose={() => setEditing(false)}
-        />
-      )}
+      {editing && <NoteDialog pr={pr} note={note} onClose={() => setEditing(false)} />}
       {dialog && (
         <MergeDialog
           pr={pr}

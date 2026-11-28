@@ -126,6 +126,8 @@ func (s *Store) SaveRefresh(ctx context.Context, r Refresh) error {
 			               json_extract(value, '$.mergedAt') AS merged_at FROM json_each(?)) j
 			  WHERE prs.id = j.id`,
 				[]any{marshal(r.Resolved)}},
+			{`DELETE FROM pr_notes WHERE pr_id IN (SELECT value FROM json_each(?))`,
+				[]any{marshal(ids(r.Resolved, func(x Resolution) string { return x.ID }))}},
 			{`DELETE FROM ticket_links WHERE removed = 0 AND source <> 'manual' AND pr_id IN (SELECT value FROM json_each(?))`,
 				[]any{prIDs}},
 			{`INSERT INTO ticket_links (pr_id, ticket_key, source, removed, position)

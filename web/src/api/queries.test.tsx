@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   putRepo: vi.fn(),
   getSnapshot: vi.fn(),
   getRepos: vi.fn(),
+  getNotes: vi.fn(),
+  putNote: vi.fn(),
 }));
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -24,7 +26,9 @@ import {
   keys,
   useApprove,
   useMarkReady,
+  useNotes,
   useRequestChanges,
+  useSaveNote,
   useSaveApprovals,
 } from './queries';
 
@@ -121,5 +125,39 @@ describe('approvals setting', () => {
     await act(() => result.current.mutateAsync({ repo, approvalsRequired: 2 }));
     expect(api.putRepo).toHaveBeenCalledWith('R1', approvalsUpdate(repo, 2));
     expect(invalidated(spy)).toEqual([JSON.stringify(keys.repos), JSON.stringify(keys.snapshot)]);
+  });
+});
+
+describe('note hooks', () => {
+  it('useNotes reads the notes once and does not touch the snapshot', async () => {
+    const { wrapper } = setup();
+    api.getNotes.mockResolvedValue({ notes: { PR_1: 'hi' } });
+    const { result } = renderHook(() => useNotes(), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual({ notes: { PR_1: 'hi' } }));
+    expect(api.getNotes).toHaveBeenCalledTimes(1);
+    expect(api.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('useSaveNote stores the response as the notes and invalidates nothing', async () => {
+    const { client, spy, wrapper } = setup();
+    api.putNote.mockResolvedValue({ notes: { PR_1: 'new', PR_2: 'kept' } });
+    const { result } = renderHook(() => useSaveNote(), { wrapper });
+    await act(() => result.current.mutateAsync({ id: 'PR_1', text: 'new' }));
+    expect(api.putNote).toHaveBeenCalledWith('PR_1', 'new');
+    expect(client.getQueryData(keys.notes)).toEqual({ notes: { PR_1: 'new', PR_2: 'kept' } });
+    expect(spy).not.toHaveBeenCalled();
+    expect(api.getNotes).not.toHaveBeenCalled();
+    expect(api.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('useSaveNote keeps the cache when the server refuses', async () => {
+    const { client, wrapper } = setup();
+    client.setQueryData(keys.notes, { notes: { PR_1: 'old' } });
+    api.putNote.mockRejectedValue(new ApiError(500, 'internal_error'));
+    const { result } = renderHook(() => useSaveNote(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 'PR_1', text: 'new' }).catch(() => {});
+    });
+    expect(client.getQueryData(keys.notes)).toEqual({ notes: { PR_1: 'old' } });
   });
 });

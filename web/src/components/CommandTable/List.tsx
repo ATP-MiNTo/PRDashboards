@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MergeResult, Snapshot, SnapshotPr } from '@/api/client';
-import { useSnapshot } from '@/api/queries';
+import { useNotes, useSnapshot } from '@/api/queries';
 import { mergeSummary } from '@/lib/merge';
+import { NO_NOTES } from '@/lib/notes';
 import { groupsOf, type Group } from '@/lib/snapshot';
 import { sortGroups } from '@/lib/sort';
 import { reducedMotion } from '@/lib/storage';
@@ -50,7 +51,8 @@ export function Notice({
 
 export function List({ prefs }: { prefs: ListPrefs }) {
   const { filter, terms, sort, reversed, mode, show, hidden, toggleHidden, pageSize, page } = prefs;
-  const { off, notes, setNote } = prefs;
+  const { off } = prefs;
+  const notes = useNotes().data?.notes ?? NO_NOTES;
   // Merged cards stay in the list while their launch plays, even after the snapshot dropped them.
   const [playing, setPlaying] = useState<ReadonlyMap<string, Playing>>(new Map());
   const wheres = useMemo(() => [...playing.values()].map((p) => p.where), [playing]);
@@ -160,7 +162,6 @@ export function List({ prefs }: { prefs: ListPrefs }) {
         motion={m}
         onHide={hide}
         note={notes[id]}
-        onNote={setNote}
         launch={playing.get(id)}
         onMerged={merged}
       />

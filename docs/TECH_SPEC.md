@@ -270,6 +270,7 @@ against the database. `data.db` is created with mode 0600 before it is opened.
 | `pending_retries` | `id` | Failed transitions waiting for a retry: ticket, transition id, fields, last error |
 | `idempotency` | `key` | Result of a finished merge by `Idempotency-Key`: `pr_id`, `result_json`, `created_at`. Rows older than 24 hours are deleted in the transaction of the next merge |
 | `snapshot` | `id = 1` | Last full snapshot as compressed JSON, so the UI shows data immediately on start |
+| `pr_notes` | `pr_id` | Private note on a pull request: `body` (1 to 2000 characters), `updated_at`. Deleted when the PR is merged or closed ([features/notes.md](features/notes.md)) |
 | `sessions` | `id_hash` | Hashed session ids with `created`, `last_issued`, `expires` (8.3) |
 | `oauth_states` | `state_hash` | Pending OAuth flows: provider, bound session, PKCE verifier, expiry (5.4) |
 
@@ -532,6 +533,7 @@ Source of truth: `api/openapi.yaml`. Main operations:
 | `GET /api/tickets/{key}/transitions` | Available transitions and required fields |
 | `GET /api/tickets/assigned` | Picker source |
 | `PUT /api/prs/{id}/tickets` | Set manual links and removed keys |
+| `GET /api/notes`, `PUT /api/prs/{id}/note`, `PUT /api/notes` | Private notes on open pull requests, stored in SQLite and not in the snapshot; the last one adds notes imported once from the browser ([features/notes.md](features/notes.md)) |
 | `POST /api/prs/{id}/merge` | Merge and transition (7.7) |
 | `POST /api/prs/{id}/approve`, `POST /api/prs/{id}/request-changes`, `POST /api/prs/{id}/ready` | Review actions and mark ready, checked again on the server like the merge ([features/review-actions.md](features/review-actions.md)) |
 | `GET/PUT /api/repos`, `GET/PUT /api/repos/{id}` | Per repository: default method, branch rules, approvals required ([features/merge-method.md](features/merge-method.md), [features/review-actions.md](features/review-actions.md)) |
