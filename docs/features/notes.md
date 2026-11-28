@@ -8,7 +8,7 @@ A private note on a pull request, as the approved design has it: a square button
 
 ## Data model
 
-Table `pr_notes` ([migration 0008](../../server/internal/store/migrations/0008_pr_notes.sql)): `pr_id` (primary key, references `prs.id`), `body` (1 to 2000 characters, checked), `updated_at` (Unix seconds). A note is trimmed and never empty: saving an empty or blank text deletes the row. A note is dropped when its pull request is merged or closed: `SaveRefresh` runs `DELETE FROM pr_notes WHERE pr_id IN (SELECT value FROM json_each(?))` with the ids of `Refresh.Resolved`, inside its own transaction. `Notes` reads the notes of open pull requests only.
+Table `pr_notes` ([migration 0008](../../server/internal/store/migrations/0008_pr_notes.sql)): `pr_id` (primary key, references `prs.id` with `ON DELETE CASCADE`, so removing an old pull request row removes its note), `body` (1 to 2000 characters, checked), `updated_at` (Unix seconds). A note is trimmed and never empty: saving an empty or blank text deletes the row. A note is dropped when its pull request is merged or closed: `SaveRefresh` runs `DELETE FROM pr_notes WHERE pr_id IN (SELECT value FROM json_each(?))` with the ids of `Refresh.Resolved`, inside its own transaction. `Notes` reads the notes of open pull requests only.
 
 API schemas in [api/openapi.yaml](../../api/openapi.yaml): `Notes` (`{notes: {<pull request id>: text}}`) and `NoteUpdate` (`{text}`). The schemas carry no `maxLength`: the server checks 2000 characters after trimming (counted in runes) and answers 422, which the schema validation (400) could not.
 
@@ -16,7 +16,7 @@ Legacy: older versions kept the notes in the `localStorage` key `prd-notes`. The
 
 ## Code map
 
-- [server/internal/store/notes.go](../../server/internal/store/notes.go): `Notes` (one SELECT, open pull requests only), `SetNote` (one write transaction, `ErrNotFound` for an unknown pull request, blank text deletes, else upsert), `ImportNotes` (one set-based insert that skips unknown or closed pull requests and keeps existing notes). The prune is in `SaveRefresh` in [refresh.go](../../server/internal/store/refresh.go).
+- [server/internal/store/notes.go](../../server/internal/store/notes.go): `Notes` (one SELECT, open pull requests only), `SetNote` (one write transaction, `ErrNotFound` for a pull request that is unknown or not open, blank text deletes, else upsert), `ImportNotes` (one set-based insert that skips unknown or closed pull requests and keeps existing notes). The prune is in `SaveRefresh` in [refresh.go](../../server/internal/store/refresh.go).
 - [server/internal/api/handlers_notes.go](../../server/internal/api/handlers_notes.go): `GetNotes`, `PutPrNote`, `ImportNotes`. They never touch the poller, so a note write triggers no relink and no refresh. The text of a note is never logged.
 - [web/src/lib/notes.ts](../../web/src/lib/notes.ts): the pure helpers `parseNotes` (legacy value), `importable`, `notePreview` and the constants `LEGACY_NOTES_KEY`, `NOTE_PREVIEW` (60), `NOTE_MAX` (2000), `NO_NOTES`.
 - [web/src/api/client.ts](../../web/src/api/client.ts): `getNotes`, `putNote`, `importNotes`. [queries.ts](../../web/src/api/queries.ts): `keys.notes`, `useNotes` (a plain query, no polling), `useSaveNote` (a mutation that stores the response with `setQueryData`; it invalidates nothing).
@@ -38,7 +38,7 @@ None. Every notes endpoint reads or writes SQLite only. A note write wakes neith
 ## Rules and invariants
 
 - Notes are rendered as text, never as HTML (`dangerouslySetInnerHTML` is not used); the tooltip is a `data-tip` attribute and the button's accessible name carries the same text.
-- Writes go through the generated router and its middleware (session, CSRF, Origin, body size, schema, write rate limit). `PUT /api/prs/{id}/note` answers 404 for an unknown pull request and 422 for a text over 2000 characters after trimming.
+- Writes go through the generated router and its middleware (session, CSRF, Origin, body size, schema, write rate limit). `PUT /api/prs/{id}/note` answers 404 for an unknown or not open pull request and 422 for a text over 2000 characters after trimming.
 - The text of a note is never logged, in the server or the browser.
 - One SELECT reads all notes; the prune and the import are set-based, in one transaction each. No loop of queries.
 - Notes are not in the snapshot, so a note write triggers no `Relink` and no refresh.
@@ -46,7 +46,7 @@ None. Every notes endpoint reads or writes SQLite only. A note write wakes neith
 
 ## Tests
 
-- [notes_test.go](../../server/internal/store/notes_test.go): store, replace, blank delete, unknown pull request, open-only read, the prune by `SaveRefresh`, the import keeping existing notes. [store_test.go](../../server/internal/store/store_test.go) pins the table and the migration count.
+- [notes_test.go](../../server/internal/store/notes_test.go): store, replace, blank delete, unknown and not open pull requests, the cascade, open-only read, the prune by `SaveRefresh`, the import keeping existing notes. [store_test.go](../../server/internal/store/store_test.go) pins the table and the migration count.
 - [notes_api_test.go](../../server/internal/api/notes_api_test.go): store and read, delete with blank text, 404, 422, 403 without CSRF, 401 without a session, the bulk import, and that no relink, refresh or reschedule happens.
 - [notes.test.ts](../../web/src/lib/notes.test.ts): parsing bad input, `importable`, the preview. [client.test.ts](../../web/src/api/client.test.ts) and [queries.test.tsx](../../web/src/api/queries.test.tsx): the requests and `useSaveNote` replacing the cache without invalidating.
 - [Notes.test.tsx](../../web/src/components/CommandTable/Notes.test.tsx): adding a note (preview, badge, request, no extra fetch), editing, Cancel, Delete, a failed save keeping the dialog, and the import (sent once, key removed after success, kept on failure, nothing to send, blocked storage).
