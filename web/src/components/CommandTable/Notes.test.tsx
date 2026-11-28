@@ -187,6 +187,49 @@ describe('Import of the notes an older version kept in the browser', () => {
     expect(api.putNote).not.toHaveBeenCalled();
   });
 
+  it('sends a large import in sequential chunks and removes the key after the last', async () => {
+    const ids = Array.from({ length: 300 }, (_, i) => `p${i}`);
+    api.getSnapshot.mockResolvedValue(
+      snapshot(ids.map((id, i) => pr(id, i + 1, { title: `PR ${i}` }))),
+    );
+    const server = fakeServer();
+    const legacy = Object.fromEntries(ids.map((id) => [id, 'x'.repeat(2000)]));
+    localStorage.setItem('prd-notes', JSON.stringify(legacy));
+    let inFlight = 0;
+    let overlap = false;
+    const impl = api.importNotes.getMockImplementation()!;
+    api.importNotes.mockImplementation(async (add: Record<string, string>) => {
+      overlap ||= ++inFlight > 1;
+      const out = await impl(add);
+      inFlight--;
+      return out;
+    });
+    renderWithClient(<CommandTable />);
+    await waitFor(() => expect(localStorage.getItem('prd-notes')).toBeNull());
+    expect(api.importNotes.mock.calls.length).toBeGreaterThan(5);
+    for (const [chunk] of api.importNotes.mock.calls) {
+      expect(Object.keys(chunk).length).toBeLessThanOrEqual(100);
+      expect(JSON.stringify({ notes: chunk }).length).toBeLessThan(49 * 1024);
+    }
+    expect(overlap).toBe(false);
+    expect(Object.keys(server)).toHaveLength(300);
+  });
+
+  it('keeps the key when a later chunk fails', async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `p${i}`);
+    api.getSnapshot.mockResolvedValue(snapshot(ids.map((id, i) => pr(id, i + 1))));
+    fakeServer();
+    api.importNotes.mockResolvedValueOnce({ notes: {} });
+    api.importNotes.mockRejectedValue(new ApiError(413, 'body_too_large'));
+    localStorage.setItem(
+      'prd-notes',
+      JSON.stringify(Object.fromEntries(ids.map((id) => [id, 'n']))),
+    );
+    renderWithClient(<CommandTable />);
+    await waitFor(() => expect(api.importNotes).toHaveBeenCalledTimes(2));
+    expect(localStorage.getItem('prd-notes')).not.toBeNull();
+  });
+
   it('makes no request and clears the key when the server has every note already', async () => {
     fakeServer({ a: 'server' });
     localStorage.setItem('prd-notes', JSON.stringify({ a: 'browser' }));

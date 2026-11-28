@@ -14,7 +14,7 @@ entry for that version. There is no "Unreleased" section.
   `GET /api/notes`, `PUT /api/prs/{id}/note` and `PUT /api/notes`. A note write makes no GitHub or Jira call and does
   not refresh the snapshot.
 - Notes that were kept in the browser are imported once: on the first load the notes for listed pull requests that the
-  server has none for are sent in one request, and the browser copy is removed after the server accepted them.
+  server has none for are sent in sequential requests of at most 100 notes, and the browser copy is removed after the server accepted them.
 
 ### Changed
 
