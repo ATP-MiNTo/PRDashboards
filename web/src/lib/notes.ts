@@ -47,3 +47,32 @@ export function importable(
 export function notePreview(text: string): string {
   return text.trim().slice(0, NOTE_PREVIEW);
 }
+
+/** The most notes one import request holds. */
+export const IMPORT_MAX_NOTES = 100;
+/** The most JSON bytes one import request holds, under the 64 KiB body limit of the server. */
+export const IMPORT_MAX_BYTES = 48 * 1024;
+
+const bytes = new TextEncoder();
+
+/** Splits notes into requests of at most `IMPORT_MAX_NOTES` entries and `IMPORT_MAX_BYTES` bytes of JSON. */
+export function importChunks(notes: Record<string, string>): Record<string, string>[] {
+  const chunks: Record<string, string>[] = [];
+  let cur: Record<string, string> = {};
+  let count = 0;
+  let size = 0;
+  for (const [id, text] of Object.entries(notes)) {
+    const entry = bytes.encode(JSON.stringify({ [id]: text })).length;
+    if (count > 0 && (count >= IMPORT_MAX_NOTES || size + entry > IMPORT_MAX_BYTES)) {
+      chunks.push(cur);
+      cur = {};
+      count = 0;
+      size = 0;
+    }
+    cur[id] = text;
+    count++;
+    size += entry;
+  }
+  if (count > 0) chunks.push(cur);
+  return chunks;
+}

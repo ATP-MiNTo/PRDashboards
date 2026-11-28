@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { NOTE_MAX, importable, notePreview, parseNotes } from './notes';
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_NOTES,
+  NOTE_MAX,
+  importChunks,
+  importable,
+  notePreview,
+  parseNotes,
+} from './notes';
 
 describe('parseNotes', () => {
   it('reads an object of strings and drops everything else', () => {
@@ -44,5 +52,32 @@ describe('notePreview', () => {
   it('is the first 60 characters of the trimmed note', () => {
     expect(notePreview('  short  ')).toBe('short');
     expect(notePreview('a'.repeat(100))).toBe('a'.repeat(60));
+  });
+});
+
+describe('importChunks', () => {
+  it('is empty for no notes and one chunk for a few', () => {
+    expect(importChunks({})).toEqual([]);
+    expect(importChunks({ a: 'x', b: 'y' })).toEqual([{ a: 'x', b: 'y' }]);
+  });
+
+  it('keeps every chunk under the entry and byte limits and loses nothing', () => {
+    const big = Object.fromEntries(
+      Array.from({ length: 500 }, (_, i) => [`PR_${i}`, 'é'.repeat(NOTE_MAX)]),
+    );
+    const chunks = importChunks(big);
+    expect(chunks.length).toBeGreaterThan(5);
+    for (const c of chunks) {
+      expect(Object.keys(c).length).toBeLessThanOrEqual(IMPORT_MAX_NOTES);
+      expect(new TextEncoder().encode(JSON.stringify({ notes: c })).length).toBeLessThan(
+        IMPORT_MAX_BYTES + 100,
+      );
+    }
+    expect(Object.assign({}, ...chunks)).toEqual(big);
+  });
+
+  it('splits by count for many small notes', () => {
+    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`P${i}`, 'n']));
+    expect(importChunks(many).map((c) => Object.keys(c).length)).toEqual([100, 100, 50]);
   });
 });
