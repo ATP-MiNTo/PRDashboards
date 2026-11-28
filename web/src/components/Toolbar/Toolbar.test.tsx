@@ -4,6 +4,9 @@ import { Toolbar, type ToolbarProps } from './Toolbar';
 
 function base(): ToolbarProps {
   return {
+    size: 'all',
+    onSize: vi.fn(),
+    sizeCounts: { all: 9, xs: 4, s: 3, m: 1, l: 1 },
     sort: 'updated',
     reversed: false,
     onSort: vi.fn(),
@@ -68,25 +71,55 @@ describe('Toolbar', () => {
     expect(show.compareDocumentPosition(hidden) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('says in both hints how to switch to the next state', () => {
+  it('has the sections Size, Sort, Show and Hidden PRs in that order, each named by a hint label', () => {
     setup();
-    for (const label of ['Show', 'Hidden PRs']) {
-      const trigger = screen.getByText(label, { selector: 'span[tabindex]' });
-      act(() => trigger.focus());
-      expect(screen.getByRole('tooltip')).toHaveTextContent(
-        'Click the button to switch to the next state.',
-      );
-      act(() => trigger.blur());
+    const labels = ['Size', 'Sort', 'Show', 'Hidden PRs'].map((l) =>
+      screen.getByText(l, { selector: 'span[tabindex]' }),
+    );
+    for (let i = 1; i < labels.length; i++) {
+      expect(
+        labels[i - 1]!.compareDocumentPosition(labels[i]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     }
+    expect(document.querySelectorAll('[class*="vline"]')).toHaveLength(3);
   });
 
-  it('explains each Show state in its hint', () => {
+  it('puts the size pill in the bar with the count of its step', () => {
+    const p = setup({ size: 's' });
+    const pill = screen.getByRole('button', { name: /^Size, now \u22642000, 3\./ });
+    fireEvent.click(pill);
+    expect(p.onSize).toHaveBeenCalledWith('m');
+    fireEvent.contextMenu(pill);
+    expect(p.onSize).toHaveBeenLastCalledWith('all');
+  });
+
+  it('has one hint per section and none on the switches themselves', () => {
     setup();
-    act(() => screen.getByText('Show', { selector: 'span[tabindex]' }).focus());
+    expect(document.querySelectorAll('span[tabindex]')).toHaveLength(4);
+    expect(screen.getByRole('button', { name: /^Show, now/ })).not.toHaveAttribute('title');
+  });
+
+  it('lists every sort option and the arrow in the hint of Sort', () => {
+    setup();
+    act(() => screen.getByText('Sort', { selector: 'span[tabindex]' }).focus());
     const tip = screen.getByRole('tooltip');
-    expect(tip).toHaveTextContent('All Everything.');
-    expect(tip).toHaveTextContent('Mine Assigned to you or opened by you.');
-    expect(tip).toHaveTextContent('To review Waiting on your review.');
+    expect(tip).toHaveTextContent('Recently updated newest change first');
+    expect(tip).toHaveTextContent('Size of change most lines changed first');
+    expect(tip).toHaveTextContent('Ready to merge first ready, then blocked, then draft');
+    expect(tip).toHaveTextContent('Arrow button flips the direction');
+  });
+
+  it('explains each Show and Hidden PRs state in the hint of its section', () => {
+    setup();
+    const show = screen.getByText('Show', { selector: 'span[tabindex]' });
+    act(() => show.focus());
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('All everything');
+    expect(tip).toHaveTextContent('Mine assigned to you or opened by you');
+    expect(tip).toHaveTextContent('To review waiting on your review');
+    act(() => show.blur());
+    act(() => screen.getByText('Hidden PRs', { selector: 'span[tabindex]' }).focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Hidden only PRs you hid');
   });
 
   it('ends with the legend of the role colours and the stack mark', () => {

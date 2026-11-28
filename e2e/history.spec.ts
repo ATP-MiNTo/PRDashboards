@@ -66,7 +66,11 @@ test("imports the past year, lists it by range and exports the rows as CSV", asy
   await expect(history.getByText("INP-101 Old login fix")).toBeVisible();
   await expect(history.getByText("OPS-12 Rotate staging keys")).toHaveCount(0);
 
-  await page.getByLabel("Range").selectOption("12m");
+  await page.getByRole("button", { name: /^Range,/ }).click();
+  await page
+    .getByRole("dialog", { name: "Choose a range" })
+    .getByRole("button", { name: "Last 12 months" })
+    .click();
   await expect(history.getByText("OPS-12 Rotate staging keys")).toBeVisible();
   await expect(history.getByText("Clean up the build")).toBeVisible();
   await expect(history.getByLabel("3 merged")).toBeVisible();

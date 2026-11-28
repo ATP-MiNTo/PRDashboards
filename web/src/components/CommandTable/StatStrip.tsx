@@ -3,6 +3,7 @@ import type { Snapshot } from '@/api/client';
 import { useSnapshot } from '@/api/queries';
 import type { Filter } from '@/lib/snapshot';
 import { listStats, type ListStats, type ListView } from '@/lib/view';
+import { TipButton } from '../Tip/TipButton';
 import styles from './CommandTable.module.css';
 
 interface Tile {
@@ -11,6 +12,8 @@ interface Tile {
   /** The words of the compact summary in the header, where there is little room. */
   short: string;
   filter: Filter;
+  /** What the number counts, shown on hover and keyboard focus and read as the description. */
+  note: string;
   hl?: boolean;
   /** Tinted pastel red, for the tile that says something is stuck. */
   red?: boolean;
@@ -18,13 +21,57 @@ interface Tile {
 
 /** In this order, "Showing" first: the unfiltered list, then the statuses, then the stacks. */
 export const TILES: Tile[] = [
-  { key: 'showing', label: 'Showing', short: 'Showing', filter: 'all' },
-  { key: 'ready', label: 'Ready to merge', short: 'Ready', filter: 'ready', hl: true },
-  { key: 'running', label: 'Running CI', short: 'CI', filter: 'running' },
-  { key: 'blocked', label: 'Blocked', short: 'Blocked', filter: 'blocked', red: true },
-  { key: 'draft', label: 'Draft', short: 'Draft', filter: 'draft' },
-  { key: 'stale', label: 'Stale', short: 'Stale', filter: 'stale' },
-  { key: 'stacks', label: 'Stacks', short: 'Stacks', filter: 'stacks' },
+  {
+    key: 'showing',
+    label: 'Showing',
+    short: 'Showing',
+    filter: 'all',
+    note: 'Pull requests the list shows now: after Show, Hidden PRs, Size, repositories, search and the tile you picked.',
+  },
+  {
+    key: 'ready',
+    label: 'Ready to merge',
+    short: 'Ready',
+    filter: 'ready',
+    hl: true,
+    note: 'Pull requests that can merge now: not a draft, no conflicts, CI passing, no changes requested and enough approvals.',
+  },
+  {
+    key: 'running',
+    label: 'Running CI',
+    short: 'CI',
+    filter: 'running',
+    note: 'Pull requests whose CI checks are still running. They count as Blocked too.',
+  },
+  {
+    key: 'blocked',
+    label: 'Blocked',
+    short: 'Blocked',
+    filter: 'blocked',
+    red: true,
+    note: 'Pull requests that cannot merge yet: read-only access, conflicts, CI failing or running, changes requested, missing approvals or review, or waiting on the pull request below in a stack.',
+  },
+  {
+    key: 'draft',
+    label: 'Draft',
+    short: 'Draft',
+    filter: 'draft',
+    note: 'Pull requests still marked as draft.',
+  },
+  {
+    key: 'stale',
+    label: 'Stale',
+    short: 'Stale',
+    filter: 'stale',
+    note: 'Pull requests whose last commit is more than three days old.',
+  },
+  {
+    key: 'stacks',
+    label: 'Stacks',
+    short: 'Stacks',
+    filter: 'stacks',
+    note: 'Chains of pull requests that build on each other. A stack counts once, not its pull requests.',
+  },
 ];
 
 /** The class of a tile or compact button: its base, the red tint of Blocked, and the pressed state. */
@@ -75,9 +122,10 @@ export const StatStrip = memo(function StatStrip({
       {TILES.map((t) => {
         const on = filter === t.filter;
         return (
-          <button
+          <TipButton
             key={t.key}
             type="button"
+            note={t.note}
             className={tileClass(styles.stat, styles.statOn, styles.statBlocked, t, on)}
             aria-pressed={on}
             onClick={() => onFilter(t.filter)}
@@ -86,7 +134,7 @@ export const StatStrip = memo(function StatStrip({
             <span className={t.hl ? `${styles.statValue} ${styles.statHl}` : styles.statValue}>
               {stats[t.key]}
             </span>
-          </button>
+          </TipButton>
         );
       })}
     </div>
@@ -103,9 +151,10 @@ export const CompactStats = memo(function CompactStats({ stats, filter, onFilter
       {TILES.map((t) => {
         const on = filter === t.filter;
         return (
-          <button
+          <TipButton
             key={t.key}
             type="button"
+            note={t.note}
             className={tileClass(styles.cs, styles.csOn, styles.csBlocked, t, on)}
             aria-pressed={on}
             aria-label={tileName(t, stats[t.key])}
@@ -120,7 +169,7 @@ export const CompactStats = memo(function CompactStats({ stats, filter, onFilter
             >
               {stats[t.key]}
             </b>
-          </button>
+          </TipButton>
         );
       })}
     </>

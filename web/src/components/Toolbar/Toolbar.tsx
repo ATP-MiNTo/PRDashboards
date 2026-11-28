@@ -1,21 +1,25 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { SORT_OPTIONS, type SortKey } from '@/lib/sort';
 import type { ShowMode } from '@/lib/show';
-import type { HideMode } from '@/lib/view';
-import { Hint } from './Hint';
+import type { SizeBucket } from '@/lib/size';
+import type { HideMode, SizeCounts } from '@/lib/view';
+import {
+  FilterBar,
+  HintLines,
+  SHOW_OPTIONS,
+  showSection,
+  sizeSection,
+  useSortSection,
+} from './FilterBar';
 import { RollSwitch, type RollOption } from './RollSwitch';
 import styles from './Toolbar.module.css';
+
+export { SHOW_OPTIONS };
 
 const HIDE_OPTIONS: RollOption<HideMode>[] = [
   { id: 'visible', label: 'Visible' },
   { id: 'all', label: 'All' },
   { id: 'hidden', label: 'Hidden' },
-];
-
-export const SHOW_OPTIONS: RollOption<ShowMode>[] = [
-  { id: 'all', label: 'All' },
-  { id: 'mine', label: 'Mine', tone: 'green' },
-  { id: 'review', label: 'To review', tone: 'red' },
 ];
 
 const LEGEND: { id: string; label: string; hint?: string }[] = [
@@ -24,10 +28,33 @@ const LEGEND: { id: string; label: string; hint?: string }[] = [
   { id: 'stack', label: 'Stack' },
 ];
 
-/** Said at the end of both hints, as in the design. */
-const SWITCH_NOTE = 'Click the button to switch to the next state.';
+const HIDE_HINT = (
+  <HintLines
+    lines={[
+      { name: 'Visible', text: 'hidden PRs left out' },
+      { name: 'All', text: 'hidden PRs dimmed' },
+      { name: 'Hidden', text: 'only PRs you hid' },
+    ]}
+    note="Click to turn to the next state."
+  />
+);
+
+const legend = (
+  <ul className={styles.legend} aria-label="Legend">
+    {LEGEND.map((l) => (
+      <li key={l.id} className={styles.legendItem} title={l.hint}>
+        <span className={`${styles.legendDot} ${styles[`dot_${l.id}`]}`} aria-hidden="true" />
+        {l.label}
+      </li>
+    ))}
+  </ul>
+);
 
 export interface ToolbarProps {
+  size: SizeBucket;
+  onSize: (size: SizeBucket) => void;
+  /** Pull requests each size step lists, for the badge of the Size pill. */
+  sizeCounts: SizeCounts;
   sort: SortKey;
   reversed: boolean;
   onSort: (key: SortKey) => void;
@@ -42,7 +69,11 @@ export interface ToolbarProps {
   counts: Record<HideMode, number>;
 }
 
+/** The filter bar of the list: Size, Sort, Show and Hidden PRs, and the legend at the right. */
 export const Toolbar = memo(function Toolbar({
+  size,
+  onSize,
+  sizeCounts,
   sort,
   reversed,
   onSort,
@@ -54,114 +85,33 @@ export const Toolbar = memo(function Toolbar({
   onMode,
   counts,
 }: ToolbarProps) {
-  // The arrow plays its swing only after a click, not when the page first draws it.
-  const [swung, setSwung] = useState(false);
-  const arrow = [styles.arrow, reversed ? styles.arrowDown : styles.arrowUp];
-  if (swung) arrow.push(styles.arrowSwing);
-  return (
-    <div className={styles.toolrow}>
-      <div className={styles.sortbar}>
-        <label htmlFor="sort-select" className={styles.eyebrow}>
-          Sort
-        </label>
-        <select
-          id="sort-select"
-          className={styles.select}
-          value={sort}
-          onChange={(e) => onSort(e.target.value as SortKey)}
-        >
-          {SORT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className={styles.square}
-          aria-label="Reverse sort order"
-          aria-pressed={reversed}
-          onClick={() => {
-            setSwung(true);
-            onReverse();
-          }}
-        >
-          <svg
-            className={styles.sortIcon}
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <g className={arrow.join(' ')}>
-              <path d="M12 19V5M6 11l6-6 6 6" />
-            </g>
-          </svg>
-        </button>
-        <span className={styles.divider} aria-hidden="true" />
-        <div className={styles.switchGroup}>
-          <Hint label="Show">
-            <span className={styles.hintTitle}>Show</span>
-            <span>
-              <b>All</b> Everything.
-            </span>
-            <span>
-              <b>Mine</b> Assigned to you or opened by you.
-            </span>
-            <span>
-              <b>To review</b> Waiting on your review.
-            </span>
-            <span className={styles.hintNote}>{SWITCH_NOTE}</span>
-          </Hint>
-          <div className={styles.switchBox}>
-            <RollSwitch
-              name="Show"
-              options={SHOW_OPTIONS}
-              value={show}
-              onChange={onShow}
-              count={showCounts[show]}
-            />
-          </div>
+  const sortSection = useSortSection({
+    options: SORT_OPTIONS,
+    value: sort,
+    reversed,
+    onSort: (key) => onSort(key as SortKey),
+    onReverse,
+  });
+  const sections = [
+    sizeSection(size, onSize, sizeCounts),
+    sortSection,
+    showSection(show, onShow, showCounts[show]),
+    {
+      id: 'hidden',
+      title: 'Hidden PRs',
+      hint: HIDE_HINT,
+      control: (
+        <div className={styles.switchBox}>
+          <RollSwitch
+            name="Hidden PRs"
+            options={HIDE_OPTIONS}
+            value={mode}
+            onChange={onMode}
+            count={counts[mode]}
+          />
         </div>
-        <div className={styles.switchGroup}>
-          <Hint label="Hidden PRs">
-            <span className={styles.hintTitle}>Hidden PRs</span>
-            <span>
-              <b>Visible</b> Hidden PRs left out.
-            </span>
-            <span>
-              <b>All</b> Hidden PRs dimmed.
-            </span>
-            <span>
-              <b>Hidden</b> Only PRs you hid.
-            </span>
-            <span className={styles.hintNote}>{SWITCH_NOTE}</span>
-          </Hint>
-          <div className={styles.switchBox}>
-            <RollSwitch
-              name="Hidden PRs"
-              options={HIDE_OPTIONS}
-              value={mode}
-              onChange={onMode}
-              count={counts[mode]}
-            />
-          </div>
-        </div>
-      </div>
-      <ul className={styles.legend} aria-label="Legend">
-        {LEGEND.map((l) => (
-          <li key={l.id} className={styles.legendItem} title={l.hint}>
-            <span className={`${styles.legendDot} ${styles[`dot_${l.id}`]}`} aria-hidden="true" />
-            {l.label}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+      ),
+    },
+  ];
+  return <FilterBar sections={sections} trailing={legend} />;
 });

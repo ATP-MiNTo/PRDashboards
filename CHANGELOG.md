@@ -6,6 +6,31 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.7.0] - 2026-11-28
+
+### Added
+
+- A month calendar for the History range. The Range control is one button that shows the range ("30 days" or
+  "1 Nov 2026 – 28 Nov 2026") and opens one popover with the ready-made ranges and a calendar. The first click sets
+  the first day and the second the last (swapped when reversed), which applies the custom range and closes the
+  popover; the span is previewed between the two clicks. Future days and spans over 10 years are disabled, Escape
+  closes it and keeps the range, and the grid works with the arrow keys and PageUp and PageDown.
+- History can be sorted: Recently merged (the default), Title, Repository and Size of change, with the reverse button.
+- Every summary tile, in the list and in History, explains what its number counts on hover and on keyboard focus,
+  and the text is also its accessible description.
+- Every section of the filter bar has a hint on its name that lists all of its options.
+
+### Changed
+
+- Size is now one pill that cycles All, ≤100, ≤2000, ≤5000 and 5000+ lines changed, with the count of the current
+  step. Right-click, Escape or Backspace goes back to All. The old Small, Medium and Large tabs are gone, and a saved
+  choice from them reads as All.
+- The filter bar is two lines per section (the name, then the controls) with thin dividers: Size, Sort, Show and
+  Hidden PRs in the list, and the same bar in History with Size, Sort, Show and Range, below the summary tiles. The
+  hints of the Show and Hidden PRs switches moved onto the section names. History has no Hidden PRs section, because a
+  merged pull request is never hidden. The top row of History keeps only the import and export buttons.
+- The two date fields and the range select of History are gone.
+
 ## [2.6.0] - 2026-11-28
 
 ### Added

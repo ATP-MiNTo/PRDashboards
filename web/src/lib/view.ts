@@ -1,6 +1,6 @@
 import type { Snapshot } from '@/api/client';
 import type { ShowMode } from './show';
-import { inSize, type SizeBucket } from './size';
+import { bucketOf, type SizeBucket } from './size';
 import { blockOf, groupsOf, isStale, prsById, type Filter, type Group } from './snapshot';
 
 /** Which pull requests the list shows: visible only, all with hidden ones dimmed, hidden only. */
@@ -121,7 +121,7 @@ export interface ListView {
   mode: HideMode;
   /** Ids of the repositories switched off in the sidebar. */
   off: ReadonlySet<string>;
-  /** The size tab. The stat tiles count what it leaves. */
+  /** The size step. The stat tiles count what it leaves. */
   size: SizeBucket;
   /** The clock (ms) that "stale" reads. */
   now: number;
@@ -159,23 +159,24 @@ export function listStats(s: Snapshot, v: ListView): ListStats {
   return out;
 }
 
-/** Pull requests per size tab. */
+/** Pull requests per size step. */
 export type SizeCounts = Record<SizeBucket, number>;
 
 /**
- * How many pull requests each size tab would list under the Show mode, hide mode, search, switched
+ * How many pull requests each size step would list under the Show mode, hide mode, search, switched
  * off repositories and tile filter of the view. The view's own size is ignored. One pass.
  */
 export function sizeCounts(s: Snapshot, v: ListView): SizeCounts {
   const groups = applyHidden(groupsOf(s, v.filter, { ...v, size: 'all' }), v.hidden, v.mode);
   const byId = prsById(s);
-  const out: SizeCounts = { all: 0, small: 0, medium: 0, large: 0 };
+  const out: SizeCounts = { all: 0, xs: 0, s: 0, m: 0, l: 0 };
   for (const g of groups) {
     for (const id of g.ids) {
       const p = byId.get(id);
       if (!p) continue;
       out.all += 1;
-      for (const b of ['small', 'medium', 'large'] as const) if (inSize(p, b)) out[b] += 1;
+      const b = bucketOf(p);
+      if (b) out[b] += 1;
     }
   }
   return out;

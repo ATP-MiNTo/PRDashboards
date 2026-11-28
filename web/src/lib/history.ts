@@ -1,7 +1,8 @@
 import type { HistoryItem } from '@/api/client';
 import { githubPrUrl } from './snapshot';
 import { inShow, type Role, type ShowMode } from './show';
-import { inSize, type SizeBucket } from './size';
+import { sizeOf, type SortChoice } from './sort';
+import { bucketOf, inSize, type SizeBucket } from './size';
 import type { SizeCounts } from './view';
 
 /** What became of one Jira ticket of a merged pull request. */
@@ -137,7 +138,7 @@ export interface DateRange {
 }
 
 /** The longest range the server answers. */
-const MAX_YEARS = 10;
+export const MAX_YEARS = 10;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -207,6 +208,26 @@ export function rangeOf(choice: RangeChoice, now: Date): DateRange | null {
   }
 }
 
+/** The presets the range picker lists: every option but Custom, which the calendar makes. */
+export const PRESET_OPTIONS = RANGE_OPTIONS.filter((o) => o.id !== 'custom');
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A YYYY-MM-DD day as "28 Nov 2026", or the text itself when it is not a real day. */
+export function shortDay(day: string): string {
+  const d = parseDay(day);
+  return d ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : day;
+}
+
+/** What the range button says: the preset's words, or "1 Nov 2026 \u2013 28 Nov 2026" for a custom range. */
+export function rangeButtonLabel(choice: RangeChoice): string {
+  if (choice.preset !== 'custom') {
+    return RANGE_OPTIONS.find((o) => o.id === choice.preset)?.label ?? choice.preset;
+  }
+  if (!parseDay(choice.from) || !parseDay(choice.to)) return 'Custom';
+  return `${shortDay(choice.from)} \u2013 ${shortDay(choice.to)}`;
+}
+
 const isPreset = (v: unknown): v is RangePreset => RANGE_OPTIONS.some((o) => o.id === v);
 
 /** The stored choice, or the default for anything else. */
@@ -230,7 +251,7 @@ export const RANGE_KEY = 'prd-history-range';
 // ---------------------------------------------------------------------------------------------
 // Filters and summary
 
-/** Rows that stay for the size tab, the Show switch and the header search. */
+/** Rows that stay for the size step, the Show switch and the header search. */
 export function filterRows(
   rows: readonly HistoryRow[],
   view: { size: SizeBucket; show: ShowMode; terms: readonly string[] },
@@ -240,16 +261,17 @@ export function filterRows(
   );
 }
 
-/** How many rows each size tab lists under the Show switch and the search. */
+/** How many rows each size step lists under the Show switch and the search. */
 export function historySizeCounts(
   rows: readonly HistoryRow[],
   view: { show: ShowMode; terms: readonly string[] },
 ): SizeCounts {
-  const out: SizeCounts = { all: 0, small: 0, medium: 0, large: 0 };
+  const out: SizeCounts = { all: 0, xs: 0, s: 0, m: 0, l: 0 };
   for (const r of rows) {
     if (!inShow(r, view.show) || !matchesHistory(r, view.terms)) continue;
     out.all += 1;
-    for (const b of ['small', 'medium', 'large'] as const) if (inSize(r, b)) out[b] += 1;
+    const b = bucketOf(r);
+    if (b) out[b] += 1;
   }
   return out;
 }
@@ -280,6 +302,53 @@ export function summary(rows: readonly HistoryRow[]): HistorySummary {
     for (const t of r.tickets) keys.add(t.key);
   }
   return { total: rows.length, requested, mine, tickets: keys.size, failed };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sort
+
+export type HistorySortKey = 'merged' | 'title' | 'repo' | 'size';
+
+export const HISTORY_SORT_OPTIONS: readonly SortChoice<HistorySortKey>[] = [
+  { value: 'merged', label: 'Recently merged', hint: 'newest merge first' },
+  { value: 'title', label: 'Title', hint: 'A to Z' },
+  { value: 'repo', label: 'Repository', hint: 'by repository, then PR number' },
+  { value: 'size', label: 'Size of change', hint: 'most lines changed first' },
+];
+
+export const DEFAULT_HISTORY_SORT: HistorySortKey = 'merged';
+
+const text = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+
+/** Compares in the option's natural order: negative when `a` comes first. */
+function compareRows(key: HistorySortKey, a: HistoryRow, b: HistoryRow): number {
+  switch (key) {
+    case 'merged':
+      return b.at - a.at;
+    case 'title':
+      return text(a.title, b.title);
+    case 'repo':
+      return text(a.repo, b.repo) || a.number - b.number;
+    case 'size':
+      return sizeOf(b) - sizeOf(a);
+  }
+}
+
+/**
+ * The rows in the order of a key. Equal keys keep the incoming order; `reversed` flips the natural
+ * direction (the incoming order of ties stays). A new array; the input is not changed.
+ */
+export function sortRows(
+  rows: readonly HistoryRow[],
+  key: HistorySortKey,
+  reversed: boolean,
+): HistoryRow[] {
+  const sign = reversed ? -1 : 1;
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((x, y) => sign * compareRows(key, x.r, y.r) || x.i - y.i)
+    .map((e) => e.r);
 }
 
 /** The tiles of the summary strip. Each one filters the list to its rows ("total" lifts the filter). */

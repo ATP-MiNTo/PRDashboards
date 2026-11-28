@@ -1,0 +1,187 @@
+/* The range button of the History filter bar and the popover it opens: the ready-made ranges on the
+   left and a month calendar on the right (stacked on a narrow screen). The popover is portalled and
+   placed by usePopover. */
+
+.button {
+  composes: ui-btn from global;
+  justify-content: space-between;
+  min-width: 11rem;
+  font-weight: 400;
+}
+
+.caret {
+  width: 0;
+  height: 0;
+  border-top: 5px solid currentColor;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+}
+
+.popover {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-box);
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--shadow);
+}
+
+.popover:focus {
+  outline: none;
+}
+
+.presets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 9rem;
+}
+
+.preset {
+  padding: 0.375rem 0.625rem;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.preset:hover {
+  background: var(--hover);
+}
+
+.preset[aria-pressed='true'] {
+  background: var(--surface2);
+  font-weight: 600;
+}
+
+.preset:focus-visible,
+.nav:focus-visible,
+.day:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.calendar {
+  width: 15.75rem;
+}
+
+.monthBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.month {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.nav {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nav:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.weekday {
+  padding: 2px 0;
+  color: var(--sub);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cell {
+  padding: 1px 0;
+  text-align: center;
+}
+
+.day {
+  width: 2.25rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.day:hover {
+  background: var(--hover);
+}
+
+.outside {
+  color: var(--sub);
+}
+
+.today {
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: 700;
+}
+
+/* The days of the range, and its preview while the second day is awaited. */
+.between,
+.between:hover {
+  border-radius: 0;
+  background: var(--surface2);
+}
+
+.edge,
+.edge:hover {
+  border-radius: var(--radius-ctl);
+  background: var(--btn-hover-bg);
+  color: var(--btn-hover-fg);
+  font-weight: 700;
+}
+
+.day[aria-disabled='true'],
+.day[aria-disabled='true']:hover {
+  background: none;
+  color: var(--sub);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.help {
+  margin: 4px 0 0;
+  color: var(--sub);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}

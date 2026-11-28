@@ -491,49 +491,84 @@ describe('search', () => {
   });
 });
 
-describe('size tabs', () => {
+describe('size pill', () => {
   const sized = () =>
     many(25).map((p, i) => ({
       ...p,
-      additions: i < 15 ? 20 : i < 20 ? 150 : 500,
+      additions: i < 15 ? 20 : i < 20 ? 1500 : 6000,
       deletions: 0,
     }));
-  const tab = (name: string) => screen.getByRole('button', { name });
+  const pill = (name: RegExp | string = /^Size, now/) => screen.getByRole('button', { name });
 
-  it('counts each size and filters the list and the stat tiles when one is chosen', async () => {
+  it('starts at All and turns through the steps with a click, back to All after the last', async () => {
     load(sized());
     renderWithClient(<CommandTable />);
     await screen.findByText('Item 25');
-    expect(tab('All 25')).toHaveAttribute('aria-pressed', 'true');
-    expect(tab('Small 15')).toHaveAttribute('aria-pressed', 'false');
-    expect(tab('Medium 5')).toBeInTheDocument();
-    expect(tab('Large 5')).toBeInTheDocument();
-    fireEvent.click(tab('Large 5'));
-    expect(rowOrder()).toHaveLength(5);
-    expect(tab('Large 5')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /^Showing/ })).toHaveTextContent('Showing5');
-    // The counts ignore the size tab itself.
-    expect(tab('Small 15')).toBeInTheDocument();
-    fireEvent.click(tab('All 25'));
-    expect(rowOrder()).toHaveLength(10);
+    expect(pill()).toHaveAccessibleName(/^Size, now All, 25\./);
+    const steps = [
+      [/^Size, now \u2264100, 15\./, 10],
+      [/^Size, now \u22642000, 5\./, 5],
+      [/^Size, now \u22645000, 0\./, 0],
+      [/^Size, now 5000\+, 5\./, 5],
+      [/^Size, now All, 25\./, 10],
+    ] as const;
+    for (const [name, rows] of steps) {
+      fireEvent.click(pill());
+      expect(pill(name)).toBeInTheDocument();
+      expect(rowOrder()).toHaveLength(rows);
+    }
   });
 
-  it('remembers the tab, and ignores a stored value that is not a size', async () => {
+  it('filters the list and the stat tiles, and the counts ignore the step itself', async () => {
+    load(sized());
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    fireEvent.click(pill());
+    fireEvent.click(pill());
+    expect(rowOrder()).toHaveLength(5);
+    expect(screen.getByRole('button', { name: /^Showing/ })).toHaveTextContent('Showing5');
+    fireEvent.click(pill());
+    fireEvent.click(pill());
+    expect(pill(/^Size, now 5000\+, 5\./)).toBeInTheDocument();
+  });
+
+  it('goes straight back to All with a right-click and with Escape, Backspace or Delete', async () => {
+    load(sized());
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    const toLast = () => {
+      for (let i = 0; i < 4; i++) fireEvent.click(pill());
+      expect(pill(/^Size, now 5000\+/)).toBeInTheDocument();
+    };
+    toLast();
+    const menu = fireEvent.contextMenu(pill());
+    expect(menu).toBe(false);
+    expect(pill(/^Size, now All, 25\./)).toBeInTheDocument();
+    expect(localStorage.getItem('prd-size')).toBe('all');
+    for (const key of ['Escape', 'Backspace', 'Delete']) {
+      toLast();
+      fireEvent.keyDown(pill(), { key });
+      expect(pill(/^Size, now All, 25\./)).toBeInTheDocument();
+    }
+  });
+
+  it('remembers the step, and reads an earlier tab name or anything else as All', async () => {
     load(sized());
     const first = renderWithClient(<CommandTable />);
     await screen.findByText('Item 25');
-    fireEvent.click(tab('Medium 5'));
-    expect(localStorage.getItem('prd-size')).toBe('medium');
+    fireEvent.click(pill());
+    fireEvent.click(pill());
+    expect(localStorage.getItem('prd-size')).toBe('s');
     first.unmount();
     renderWithClient(<CommandTable />);
-    await screen.findByRole('button', { name: 'Medium 5' });
-    expect(tab('Medium 5')).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByRole('button', { name: /^Size, now \u22642000, 5\./ });
     expect(rowOrder()).toHaveLength(5);
-    localStorage.setItem('prd-size', 'huge');
-    cleanup();
-    renderWithClient(<CommandTable />);
-    await screen.findByRole('button', { name: 'All 25' });
-    expect(tab('All 25')).toHaveAttribute('aria-pressed', 'true');
+    for (const stored of ['medium', 'small', 'large', 'huge']) {
+      localStorage.setItem('prd-size', stored);
+      cleanup();
+      renderWithClient(<CommandTable />);
+      await screen.findByRole('button', { name: /^Size, now All, 25\./ });
+    }
   });
 
   it('goes back to the first page when it changes', async () => {
@@ -541,9 +576,20 @@ describe('size tabs', () => {
     renderWithClient(<CommandTable />);
     await screen.findByText('Item 25');
     fireEvent.click(screen.getByRole('button', { name: 'Page 3' }));
-    fireEvent.click(tab('Small 15'));
+    fireEvent.click(pill());
     expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Showing 1 to 10 of 15')).toBeInTheDocument();
+  });
+
+  it('lists the options of the Size section in its hint', async () => {
+    load(sized());
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    act(() => screen.getByText('Size', { selector: 'span[tabindex]' }).focus());
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('All every pull request');
+    expect(tip).toHaveTextContent('\u2264100 up to 100 lines changed');
+    expect(tip).toHaveTextContent('5000+ more than 5000 lines changed');
   });
 });
 

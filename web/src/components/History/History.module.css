@@ -188,42 +188,13 @@ a.ticket:hover {
   font-size: 0.875rem;
 }
 
-/* The toolbar of the view: the range and the Show switch with the import and export buttons. */
+/* The import and export buttons, at the right end above the tiles. */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.rangeBox {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-}
-
-.eyebrow {
-  color: var(--eyebrow);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 1.05rem;
-  text-transform: uppercase;
-}
-
-.select {
-  composes: ui-select from global;
-}
-
-.date {
-  composes: ui-input from global;
-}
-
-.showBox {
-  position: relative;
-  width: 9rem;
 }
 
 .action {

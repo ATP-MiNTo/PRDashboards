@@ -1,41 +1,51 @@
 import type { SnapshotPr } from '@/api/client';
 import { sizeOf } from './sort';
 
-/** Size tabs above the list: pull requests by lines changed (additions plus deletions). */
-export type SizeBucket = 'all' | 'small' | 'medium' | 'large';
+/**
+ * The Size pill above the list: pull requests by lines changed (additions plus deletions). `all`
+ * lists everything; the others are bands of lines changed, from `xs` (the smallest) to `l`.
+ */
+export type SizeBucket = 'all' | 'xs' | 's' | 'm' | 'l';
 
-/** Below this many lines changed a pull request is small. */
-export const SMALL_BELOW = 100;
+/** Up to this many lines changed (inclusive) a pull request is extra small. */
+export const XS_UP_TO = 100;
+/** Up to this many (inclusive) it is small. */
+export const S_UP_TO = 2000;
 /** Up to this many (inclusive) it is medium, above it large. */
-export const MEDIUM_UP_TO = 400;
+export const M_UP_TO = 5000;
 
 export const DEFAULT_SIZE: SizeBucket = 'all';
 
+/** The buckets that hold pull requests, in the order the pill turns through them. */
+export const SIZE_BUCKETS = ['xs', 's', 'm', 'l'] as const;
+export type SizeBand = (typeof SIZE_BUCKETS)[number];
+
 export function isSizeBucket(v: unknown): v is SizeBucket {
-  return v === 'all' || v === 'small' || v === 'medium' || v === 'large';
+  return v === 'all' || v === 'xs' || v === 's' || v === 'm' || v === 'l';
 }
 
 export interface SizeOption {
   id: SizeBucket;
   label: string;
-  /** The threshold, for the tooltip. */
+  /** What the step lists, for the hint. */
   hint: string;
 }
 
 export const SIZE_OPTIONS: readonly SizeOption[] = [
-  { id: 'all', label: 'All', hint: 'every size' },
-  { id: 'small', label: 'Small', hint: `under ${SMALL_BELOW} lines changed` },
-  { id: 'medium', label: 'Medium', hint: `${SMALL_BELOW} to ${MEDIUM_UP_TO} lines changed` },
-  { id: 'large', label: 'Large', hint: `over ${MEDIUM_UP_TO} lines changed` },
+  { id: 'all', label: 'All', hint: 'every pull request' },
+  { id: 'xs', label: `\u2264${XS_UP_TO}`, hint: `up to ${XS_UP_TO} lines changed` },
+  { id: 's', label: `\u2264${S_UP_TO}`, hint: `${XS_UP_TO + 1} to ${S_UP_TO} lines changed` },
+  { id: 'm', label: `\u2264${M_UP_TO}`, hint: `${S_UP_TO + 1} to ${M_UP_TO} lines changed` },
+  { id: 'l', label: `${M_UP_TO}+`, hint: `more than ${M_UP_TO} lines changed` },
 ];
 
 type Sized = Pick<SnapshotPr, 'additions' | 'deletions'>;
 
 /** The bucket of a pull request, or null when the snapshot does not say how big it is (only All lists it). */
-export function bucketOf(pr: Sized): Exclude<SizeBucket, 'all'> | null {
+export function bucketOf(pr: Sized): SizeBand | null {
   if (pr.additions == null && pr.deletions == null) return null;
   const n = sizeOf(pr);
-  return n < SMALL_BELOW ? 'small' : n <= MEDIUM_UP_TO ? 'medium' : 'large';
+  return n <= XS_UP_TO ? 'xs' : n <= S_UP_TO ? 's' : n <= M_UP_TO ? 'm' : 'l';
 }
 
 export function inSize(pr: Sized, bucket: SizeBucket): boolean {

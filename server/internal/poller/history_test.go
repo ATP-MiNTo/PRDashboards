@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/api/gen"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/auth"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/events"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
@@ -119,6 +120,22 @@ func (r *rig) waitImport(want string) {
 	r.t.Fatalf("import state %+v, want %s", r.p.HistoryImport(context.Background()), want)
 }
 
+func (r *rig) waitImportEvent(want string) []any {
+	r.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		evs := r.events.named(events.HistoryImport)
+		if n := len(evs); n > 0 {
+			if st, ok := evs[n-1].(gen.HistoryImport); ok && string(st.State) == want {
+				return evs
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	r.t.Fatalf("no %s history import event, got %d events", want, len(r.events.named(events.HistoryImport)))
+	return nil
+}
+
 func TestHistoryImportReadsMonthWindowsAndRecordsOnce(t *testing.T) {
 	r := newRig(t)
 	r.sync() // loads the Jira project list
@@ -156,7 +173,7 @@ func TestHistoryImportReadsMonthWindowsAndRecordsOnce(t *testing.T) {
 		t.Fatalf("%+v", page)
 	}
 	// The start and the end are always announced; progress in between is throttled.
-	evs := r.events.named(events.HistoryImport)
+	evs := r.waitImportEvent("done")
 	if len(evs) < 2 || len(evs) > 5 {
 		t.Fatalf("events %d", len(evs))
 	}

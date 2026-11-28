@@ -457,10 +457,7 @@
 }
 
 .vline {
-  display: none;
-  align-self: stretch;
-  width: 1px;
-  background: oklch(var(--bc) / 0.25);
+  composes: ui-vline from global;
 }
 
 @media (min-width: 1024px) {
@@ -470,10 +467,6 @@
     grid-template-columns: 6.4rem 1px 6.4rem 1px 7.3rem 1px 6.1rem;
     gap: 8px;
     justify-content: end;
-  }
-
-  .vline {
-    display: block;
   }
 }
 

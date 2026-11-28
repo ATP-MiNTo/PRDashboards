@@ -34,7 +34,6 @@ import { SidebarAccounts } from '../Shell/SidebarAccounts';
 import { useScrolled, useSidebar } from '../Shell/useSidebar';
 import { ToastProvider } from '../Toast/Toast';
 import { sizeCounts } from '@/lib/view';
-import { SizeTabs } from '../Toolbar/SizeTabs';
 import { useNoteImport } from './useNoteImport';
 import { useNow } from './useNow';
 import { useSnapshotEvents } from './useSnapshotEvents';
@@ -43,7 +42,7 @@ import { useStripOut } from './useStripOut';
 const NO_IDS: string[] = [];
 const selectIds = (s: Snapshot) => s.prs.map((p) => p.id);
 const HISTORY_TITLE = 'PRDashboards · History';
-const NO_SIZE_COUNTS = { all: 0, small: 0, medium: 0, large: 0 };
+const NO_SIZE_COUNTS = { all: 0, xs: 0, s: 0, m: 0, l: 0 };
 /** How often the clock of the Stale filter ticks. */
 export const STALE_TICK_MS = 3_600_000;
 /** How long after the page is drawn the code of the History view is fetched. */
@@ -240,8 +239,10 @@ export function CommandTable() {
                         stripRef={strip.ref}
                       />
                     )}
-                    <SizeTabs value={size} onChange={prefs.setSize} counts={sizes} />
                     <Toolbar
+                      size={size}
+                      onSize={prefs.setSize}
+                      sizeCounts={sizes}
                       sort={prefs.sort}
                       reversed={prefs.reversed}
                       onSort={prefs.setSort}

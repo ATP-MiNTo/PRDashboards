@@ -110,3 +110,37 @@
     animation: none;
   }
 }
+
+/* The text a described control points to with aria-describedby: read by assistive technology, not seen. */
+.described {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The bubble of TipButton: the same dark note as the tip, fixed under its button by usePopover. */
+.bubble {
+  position: fixed;
+  z-index: 90;
+  max-width: 20rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: oklch(var(--n));
+  color: oklch(var(--nc));
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  pointer-events: none;
+  animation: tipIn 0.2s cubic-bezier(0, 0, 0.2, 1) 75ms backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble {
+    animation: none;
+  }
+}

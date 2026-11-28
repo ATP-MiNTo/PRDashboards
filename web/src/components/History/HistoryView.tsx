@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryImport } from '@/api/client';
 import {
   useAccounts,
@@ -12,10 +12,12 @@ import {
 import { initials } from '@/lib/card';
 import { downloadText } from '@/lib/download';
 import {
+  DEFAULT_HISTORY_SORT,
+  HISTORY_SORT_OPTIONS,
   RANGE_KEY,
-  RANGE_OPTIONS,
   applyTile,
   csvName,
+  dayString,
   filterRows,
   historyRow,
   historySizeCounts,
@@ -25,13 +27,14 @@ import {
   parseRange,
   prsCsv,
   rangeOf,
+  sortRows,
   summary,
   ticketText,
   ticketsCsv,
   type HistoryRow,
   type HistoryTicket,
   type RangeChoice,
-  type RangePreset,
+  type HistorySortKey,
   type Tile,
 } from '@/lib/history';
 import type { ShowMode } from '@/lib/show';
@@ -41,12 +44,32 @@ import { safeLink } from '@/lib/snapshot';
 import { useNow } from '../CommandTable/useNow';
 import { MenuItem, PopMenu } from '../PopMenu/PopMenu';
 import { useToast } from '../Toast/Toast';
-import { RollSwitch } from '../Toolbar/RollSwitch';
-import { SizeTabs } from '../Toolbar/SizeTabs';
-import { SHOW_OPTIONS } from '../Toolbar/Toolbar';
+import {
+  FilterBar,
+  HintLines,
+  showSection,
+  sizeSection,
+  useSortSection,
+} from '../Toolbar/FilterBar';
 import styles from './History.module.css';
+import { RangePicker } from './RangePicker';
 import { Tiles } from './Tiles';
 import { useOutOfView } from './useOutOfView';
+
+const rangeHint = (
+  <HintLines
+    lines={[
+      { name: 'Today', text: 'merged today' },
+      { name: '7 days', text: 'the last 7 days' },
+      { name: '30 days', text: 'the last 30 days (default)' },
+      { name: '90 days', text: 'the last 90 days' },
+      { name: 'This year', text: 'since 1 January' },
+      { name: 'Last 12 months', text: 'the past year' },
+      { name: 'All time', text: 'up to 10 years back' },
+      { name: 'Calendar', text: 'click a first and a last day' },
+    ]}
+  />
+);
 
 const KIND_CLASS = { moved: styles.ticket, left: styles.ticket, failed: styles.failed } as const;
 
@@ -198,6 +221,8 @@ export function HistoryView({ terms, show, onShow, size, onSize }: Props) {
   const now = useNow(60_000);
   const [choice, setChoice] = useState<RangeChoice>(() => parseRange(readStored(RANGE_KEY)));
   const [tile, setTile] = useState<Tile>('total');
+  const [sort, setSort] = useState<HistorySortKey>(DEFAULT_HISTORY_SORT);
+  const [reversed, setReversed] = useState(false);
   const range = useMemo(() => rangeOf(choice, new Date(now)), [choice, now]);
   const history = useHistory(range ? { from: range.from, to: range.to } : null);
   const status = useHistoryImport();
@@ -210,15 +235,46 @@ export function HistoryView({ terms, show, onShow, size, onSize }: Props) {
   const narrowed = useMemo(() => filterRows(all, { size, show, terms }), [all, size, show, terms]);
   const sizes = useMemo(() => historySizeCounts(all, { show, terms }), [all, show, terms]);
   const stats = useMemo(() => summary(narrowed), [narrowed]);
-  const list = useMemo(() => applyTile(narrowed, tile), [narrowed, tile]);
+  const list = useMemo(
+    () => sortRows(applyTile(narrowed, tile), sort, reversed),
+    [narrowed, tile, sort, reversed],
+  );
 
   const [sentinel, out] = useOutOfView();
-  const baseId = useId();
-  const setPreset = (preset: RangePreset) => update({ ...choice, preset });
-  const update = (next: RangeChoice) => {
+  const today = useMemo(() => dayString(new Date(now)), [now]);
+  const update = useCallback((next: RangeChoice) => {
     setChoice(next);
     writeStored(RANGE_KEY, JSON.stringify(next));
-  };
+  }, []);
+  const sortSection = useSortSection({
+    options: HISTORY_SORT_OPTIONS,
+    value: sort,
+    reversed,
+    onSort: (key) => {
+      setSort(key as HistorySortKey);
+    },
+    onReverse: () => setReversed((r) => !r),
+  });
+  const sections = [
+    sizeSection(size, onSize, sizes),
+    sortSection,
+    showSection(show, onShow, narrowed.length),
+    {
+      id: 'range',
+      title: 'Range',
+      hint: rangeHint,
+      control: (
+        <>
+          <RangePicker choice={choice} today={today} onChange={update} />
+          {!range && choice.from !== '' && choice.to !== '' && (
+            <span className={styles.problem} role="alert">
+              The last day must be on or after the first, and at most 10 years later.
+            </span>
+          )}
+        </>
+      ),
+    },
+  ];
   const importing = status.data?.state === 'running';
   const imported = status.data?.state === 'done';
   const importLabel = importing && status.data ? progressText(status.data) : 'Import past year';
@@ -277,99 +333,37 @@ export function HistoryView({ terms, show, onShow, size, onSize }: Props) {
   return (
     <>
       <div className={styles.toolbar}>
-        <div className={styles.rangeBox}>
-          <label htmlFor={`${baseId}-range`} className={styles.eyebrow}>
-            Range
-          </label>
-          <select
-            id={`${baseId}-range`}
-            className={styles.select}
-            value={choice.preset}
-            onChange={(e) => setPreset(e.target.value as RangePreset)}
-          >
-            {RANGE_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {choice.preset === 'custom' && (
+        {!imported && status.data && importButton}
+        <PopMenu
+          label="Export"
+          menuLabel="Export"
+          trigger="Export"
+          triggerClassName={styles.action}
+          width="w44"
+          side="below"
+          disabled={!range || list.length === 0}
+        >
+          {(close) => (
             <>
-              <label htmlFor={`${baseId}-from`} className={styles.eyebrow}>
-                From
-              </label>
-              <input
-                id={`${baseId}-from`}
-                type="date"
-                className={styles.date}
-                value={choice.from}
-                max={choice.to || undefined}
-                onChange={(e) => update({ ...choice, from: e.target.value })}
-              />
-              <label htmlFor={`${baseId}-to`} className={styles.eyebrow}>
-                To
-              </label>
-              <input
-                id={`${baseId}-to`}
-                type="date"
-                className={styles.date}
-                value={choice.to}
-                min={choice.from || undefined}
-                onChange={(e) => update({ ...choice, to: e.target.value })}
-              />
-              {!range && choice.from !== '' && choice.to !== '' && (
-                <span className={styles.problem} role="alert">
-                  To must be on or after From, and at most 10 years later.
-                </span>
-              )}
+              <MenuItem
+                onSelect={() => {
+                  close();
+                  exportFile('prs');
+                }}
+              >
+                PRs (CSV)
+              </MenuItem>
+              <MenuItem
+                onSelect={() => {
+                  close();
+                  exportFile('tickets');
+                }}
+              >
+                Tickets (CSV)
+              </MenuItem>
             </>
           )}
-        </div>
-        <div className={styles.rangeBox}>
-          <span className={styles.eyebrow} aria-hidden="true">
-            Show
-          </span>
-          <div className={styles.showBox}>
-            <RollSwitch
-              name="Show"
-              options={SHOW_OPTIONS}
-              value={show}
-              onChange={onShow}
-              count={narrowed.length}
-            />
-          </div>
-          {!imported && status.data && importButton}
-          <PopMenu
-            label="Export"
-            menuLabel="Export"
-            trigger="Export"
-            triggerClassName={styles.action}
-            width="w44"
-            side="below"
-            disabled={!range || list.length === 0}
-          >
-            {(close) => (
-              <>
-                <MenuItem
-                  onSelect={() => {
-                    close();
-                    exportFile('prs');
-                  }}
-                >
-                  PRs (CSV)
-                </MenuItem>
-                <MenuItem
-                  onSelect={() => {
-                    close();
-                    exportFile('tickets');
-                  }}
-                >
-                  Tickets (CSV)
-                </MenuItem>
-              </>
-            )}
-          </PopMenu>
-        </div>
+        </PopMenu>
       </div>
       <Tiles stats={stats} tile={tile} onTile={setTile} label="Summary" />
       <div ref={sentinel} className={styles.sentinel} aria-hidden="true" />
@@ -378,7 +372,7 @@ export function HistoryView({ terms, show, onShow, size, onSize }: Props) {
           <Tiles stats={stats} tile={tile} onTile={setTile} label="Summary, compact" compact />
         </div>
       )}
-      <SizeTabs value={size} onChange={onSize} counts={sizes} />
+      <FilterBar sections={sections} />
       <section className={styles.surface} aria-label="Merged pull requests">
         <div className={styles.head}>
           <h2 className={styles.title}>Merged pull requests</h2>
