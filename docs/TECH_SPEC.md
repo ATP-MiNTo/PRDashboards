@@ -272,10 +272,12 @@ against the database. `data.db` is created with mode 0600 before it is opened.
 | `idempotency` | `key` | Result of a finished merge by `Idempotency-Key`: `pr_id`, `result_json`, `created_at`. Rows older than 24 hours are deleted in the transaction of the next merge |
 | `snapshot` | `id = 1` | Last full snapshot as compressed JSON, so the UI shows data immediately on start |
 | `pr_notes` | `pr_id` | Private note on a pull request: `body` (1 to 2000 characters), `updated_at`. Deleted when the PR is merged or closed ([features/notes.md](features/notes.md)) |
+| `pr_history` | `pr_id` | Merged pull requests kept forever, written only by the server: repo, number, title, author, `merged_at`, lines, `roles` JSON, `source` (`dashboard`, `github`, `import`), `recorded_at`. No foreign key to `prs` ([features/history.md](features/history.md)) |
+| `pr_history_tickets` | `pr_id, ticket_key` | Ticket of a history row: `status`, `outcome` (`moved`, `left`, `failed`). Cascade delete |
 | `sessions` | `id_hash` | Hashed session ids with `created`, `last_issued`, `expires` (8.3) |
 | `oauth_states` | `state_hash` | Pending OAuth flows: provider, bound session, PKCE verifier, expiry (5.4) |
 
-Indexes: `prs(state, repo_id)`, `ticket_links(ticket_key)`, `activity(created_at DESC)`, `idempotency(created_at)`.
+Indexes: `pr_history(merged_at)`, `pr_history_tickets(ticket_key)`, `prs(state, repo_id)`, `ticket_links(ticket_key)`, `activity(created_at DESC)`, `idempotency(created_at)`.
 
 ## 7. Domain logic
 
@@ -529,7 +531,7 @@ Source of truth: `api/openapi.yaml`. Main operations:
 | `POST /api/session` | Exchange launch token for a session |
 | `GET /api/session` | Session info and CSRF token |
 | `GET /api/snapshot` | Full dashboard snapshot (ETag) |
-| `GET /events` | SSE: `snapshot` (new version id), `activity`, `sync-status` |
+| `GET /events` | SSE: `snapshot` (new version id), `activity`, `sync-status`, `history-import` |
 | `POST /api/sync` | Trigger a refresh now (joins the running one if any) |
 | `GET /api/tickets/{key}/transitions` | Available transitions and required fields |
 | `GET /api/tickets/assigned` | Picker source |
@@ -538,6 +540,8 @@ Source of truth: `api/openapi.yaml`. Main operations:
 | `POST /api/prs/{id}/merge` | Merge and transition (7.7) |
 | `POST /api/prs/{id}/approve`, `POST /api/prs/{id}/request-changes`, `POST /api/prs/{id}/ready` | Review actions and mark ready, checked again on the server like the merge ([features/review-actions.md](features/review-actions.md)) |
 | `GET/PUT /api/repos`, `GET/PUT /api/repos/{id}` | Per repository: default method, branch rules, approvals required ([features/merge-method.md](features/merge-method.md), [features/review-actions.md](features/review-actions.md)) |
+| `GET /api/history?from&to` | Merged pull requests of a range (Unix seconds, at most 10 years, at most 5000 rows, `truncated`), read from SQLite, no outside call |
+| `POST /api/history/import`, `GET /api/history/import` | Start the one-time import of merged pull requests (202, one job at a time) and read its status; progress is the SSE event `history-import` |
 | `GET /api/retries` | Failed transitions waiting for a retry |
 | `POST /api/retries/{id}` | Retry a failed transition |
 | `DELETE /api/retries/{id}` | Dismiss a failed transition |
@@ -609,6 +613,10 @@ No per-PR follow-up calls. The only single-PR call is the re-check right before 
 2. Project key list (7.1), once per Jira refresh.
 3. Transitions are fetched only when needed (merge panel, rule firing, retry) with
    `expand=transitions.fields`, and cached per ticket for 60 s.
+
+### 10.3a History import (one time)
+
+Started by the user, never by a timer or a browser tab. Per calendar month window: two paginated GraphQL searches (`is:pr is:merged author:@me merged:A..B` and `assignee:@me`) with a lean query; a window that reports the 1000-result cap is split in halves down to one day. Then one Jira JQL per 100 ticket keys. It runs under the refresh single flight and honours backoff and the rate-limit slowdown. Reading History makes no outside call ([features/history.md](features/history.md)).
 
 ### 10.4 Limits and backoff
 

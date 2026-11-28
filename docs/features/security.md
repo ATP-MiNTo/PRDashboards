@@ -127,6 +127,7 @@ None.
   `127.0.0.1:<port>` and `localhost:<port>`.
 - Every request schema in `api/openapi.yaml` sets `additionalProperties: false`. A test fails
   otherwise, because the generated strict handler does not reject unknown fields itself.
+- History is written only by the server (a merge, the poller, the import); no API creates or edits an entry. Titles are stored and shown and never logged. The CSV export is built in the browser: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return gets a single-quote prefix, and quotes, commas and newlines are escaped as RFC 4180 ([history.md](history.md)). The download is a Blob, so the CSP is unchanged.
 - Tokens, cookies, CSRF values, codes and states never reach logs. The redacting handler drops
   attributes named `authorization`, `cookie`, `set-cookie`, `x-prd-csrf`, `token`, `launch_token`,
   `session`, `code`, `state`, `secret` and `password` (case-insensitive), and, under any other key, in the message, in string values and in the text of errors (and of the panic value), replaces GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), JWT-shaped strings (`eyJ...` three dot-separated base64url segments) and any run of exactly 43
