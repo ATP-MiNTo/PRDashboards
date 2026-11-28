@@ -8,7 +8,7 @@ A private note on a pull request, as the approved design has it: a square button
 
 ## Data model
 
-Table `pr_notes` ([migration 0008](../../server/internal/store/migrations/0008_pr_notes.sql)): `pr_id` (primary key, references `prs.id` with `ON DELETE CASCADE`, so removing an old pull request row removes its note), `body` (1 to 2000 characters, checked), `updated_at` (Unix seconds). A note is trimmed and never empty: saving an empty or blank text deletes the row. A note is dropped when its pull request is merged or closed: `SaveRefresh` runs `DELETE FROM pr_notes WHERE pr_id IN (SELECT value FROM json_each(?))` with the ids of `Refresh.Resolved`, inside its own transaction. `Notes` reads the notes of open pull requests only.
+Table `pr_notes` ([migration 0010](../../server/internal/store/migrations/0010_pr_notes.sql)): `pr_id` (primary key, references `prs.id` with `ON DELETE CASCADE`, so removing an old pull request row removes its note), `body` (1 to 2000 characters, checked), `updated_at` (Unix seconds). A note is trimmed and never empty: saving an empty or blank text deletes the row. A note is dropped when its pull request is merged or closed: `SaveRefresh` runs `DELETE FROM pr_notes WHERE pr_id IN (SELECT value FROM json_each(?))` with the ids of `Refresh.Resolved`, inside its own transaction. `Notes` reads the notes of open pull requests only.
 
 API schemas in [api/openapi.yaml](../../api/openapi.yaml): `Notes` (`{notes: {<pull request id>: text}}`) and `NoteUpdate` (`{text}`). The schemas carry no `maxLength`: the server checks 2000 characters after trimming (counted in runes) and answers 422, which the schema validation (400) could not.
 
