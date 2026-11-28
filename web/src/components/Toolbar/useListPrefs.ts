@@ -4,6 +4,7 @@ import { readStored, readStringList, writeStored } from '@/lib/storage';
 import { DEFAULT_SORT, type SortKey } from '@/lib/sort';
 import type { Filter } from '@/lib/snapshot';
 import { isShowMode, type ShowMode } from '@/lib/show';
+import { DEFAULT_SIZE, isSizeBucket, type SizeBucket } from '@/lib/size';
 import { DEFAULT_PAGE_SIZE, isHideMode, isPageSize, pruneHidden, type HideMode } from '@/lib/view';
 
 export const HIDDEN_KEY = 'prd-hidden';
@@ -11,6 +12,7 @@ export const HIDE_MODE_KEY = 'prd-hidef';
 export const PAGE_SIZE_KEY = 'prd-pagesize';
 export const SHOW_KEY = 'prd-show';
 export const OFF_KEY = 'prd-repos-off';
+export const SIZE_KEY = 'prd-size';
 
 function storedMode(): HideMode {
   const v = readStored(HIDE_MODE_KEY);
@@ -20,6 +22,11 @@ function storedMode(): HideMode {
 function storedShow(): ShowMode {
   const v = readStored(SHOW_KEY);
   return isShowMode(v) ? v : 'everything';
+}
+
+function storedSize(): SizeBucket {
+  const v = readStored(SIZE_KEY);
+  return isSizeBucket(v) ? v : DEFAULT_SIZE;
 }
 
 function storedPageSize(): number {
@@ -39,6 +46,7 @@ export function useListPrefs(existing: readonly string[]) {
   const [reversed, setReversed] = useState(false);
   const [mode, setModeState] = useState<HideMode>(storedMode);
   const [show, setShowState] = useState<ShowMode>(storedShow);
+  const [size, setSizeState] = useState<SizeBucket>(storedSize);
   const [pageSize, setPageSizeState] = useState(storedPageSize);
   const [page, setPage] = useState(0);
   const [stored, setStored] = useState(() => new Set(readStringList(HIDDEN_KEY)));
@@ -74,6 +82,7 @@ export function useListPrefs(existing: readonly string[]) {
     reversed,
     mode,
     show,
+    size,
     pageSize,
     page,
     hidden,
@@ -109,6 +118,11 @@ export function useListPrefs(existing: readonly string[]) {
     setShow: (m: ShowMode) => {
       setShowState(m);
       writeStored(SHOW_KEY, m);
+      setPage(0);
+    },
+    setSize: (b: SizeBucket) => {
+      setSizeState(b);
+      writeStored(SIZE_KEY, b);
       setPage(0);
     },
     setPageSize: (n: number) => {

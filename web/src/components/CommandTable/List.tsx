@@ -51,7 +51,7 @@ export function Notice({
 
 export function List({ prefs }: { prefs: ListPrefs }) {
   const { filter, terms, sort, reversed, mode, show, hidden, toggleHidden, pageSize, page } = prefs;
-  const { off } = prefs;
+  const { off, size } = prefs;
   const notes = useNotes().data?.notes ?? NO_NOTES;
   // Merged cards stay in the list while their launch plays, even after the snapshot dropped them.
   const [playing, setPlaying] = useState<ReadonlyMap<string, Playing>>(new Map());
@@ -59,10 +59,15 @@ export function List({ prefs }: { prefs: ListPrefs }) {
   const select = useCallback(
     (s: Snapshot) => {
       const byId = new Map(s.prs.map((p) => [p.id, p]));
-      const groups = sortGroups(groupsOf(s, filter, show, terms, off), byId, sort, reversed);
+      const groups = sortGroups(
+        groupsOf(s, filter, { show, terms, off, size }),
+        byId,
+        sort,
+        reversed,
+      );
       return pinLaunched(applyHidden(groups, hidden, mode), wheres, new Set(byId.keys()));
     },
-    [filter, terms, sort, reversed, show, off, hidden, mode, wheres],
+    [filter, terms, sort, reversed, show, off, size, hidden, mode, wheres],
   );
   const groups = useSnapshot<Group[]>(select).data ?? NO_GROUPS;
   const toast = useToast();

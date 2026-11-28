@@ -16,6 +16,7 @@ import {
   paginate,
   pruneHidden,
   shownIn,
+  sizeCounts,
 } from './view';
 
 const g = (key: string, n = 1): Group => ({
@@ -140,6 +141,7 @@ describe('listStats', () => {
     hidden: new Set(),
     mode: 'visible',
     off: new Set(),
+    size: 'all',
     ...over,
   });
 
@@ -233,5 +235,81 @@ describe('locate and pinLaunched', () => {
     const out = pinLaunched([g('x', 1)], [l], new Set(['x0']));
     expect(out.map((x) => x.ids)).toEqual([['s0'], ['x0']]);
     expect(out[0]?.stacked).toBe(false);
+  });
+});
+
+describe('size tab in the stat tiles and the counts', () => {
+  const sized = (id: string, n: number, lines: number | null, over: Partial<SnapshotPr> = {}) =>
+    pr(id, n, {
+      roles: ['assigned'],
+      additions: lines,
+      deletions: lines === null ? null : 0,
+      ...over,
+    });
+  const s = snapshot([
+    sized('a', 1, 99),
+    sized('b', 2, 100, { ci: { state: 'running', total: 0, checks: [] } }),
+    sized('c', 3, 400, { roles: ['authored'] }),
+    sized('d', 4, 401),
+    sized('e', 5, null),
+  ]);
+  const view = (over: Partial<ListView> = {}): ListView => ({
+    filter: 'all',
+    show: 'everything',
+    terms: [],
+    hidden: new Set(),
+    mode: 'visible',
+    off: new Set(),
+    size: 'all',
+    ...over,
+  });
+
+  it('counts every tab, a pull request of unknown size only in All', () => {
+    expect(sizeCounts(s, view())).toEqual({ all: 5, small: 1, medium: 2, large: 1 });
+  });
+
+  it('ignores the size of the view but follows show, hidden, search, repos and the tile filter', () => {
+    expect(sizeCounts(s, view({ size: 'large' }))).toEqual({
+      all: 5,
+      small: 1,
+      medium: 2,
+      large: 1,
+    });
+    expect(sizeCounts(s, view({ show: 'authored' }))).toEqual({
+      all: 1,
+      small: 0,
+      medium: 1,
+      large: 0,
+    });
+    expect(sizeCounts(s, view({ hidden: new Set(['a', 'e']) }))).toEqual({
+      all: 3,
+      small: 0,
+      medium: 2,
+      large: 1,
+    });
+    expect(sizeCounts(s, view({ terms: searchTerms('change 4') }))).toEqual({
+      all: 1,
+      small: 0,
+      medium: 0,
+      large: 1,
+    });
+    expect(sizeCounts(s, view({ off: new Set(['R1']) })).all).toBe(0);
+    expect(sizeCounts(s, view({ filter: 'running' }))).toEqual({
+      all: 1,
+      small: 0,
+      medium: 1,
+      large: 0,
+    });
+  });
+
+  it('makes the stat tiles count what the size tab leaves', () => {
+    expect(listStats(s, view({ size: 'medium' }))).toEqual({
+      showing: 2,
+      ready: 1,
+      running: 1,
+      stacks: 0,
+    });
+    expect(listStats(s, view({ size: 'small' })).showing).toBe(1);
+    expect(listStats(s, view({ size: 'medium', filter: 'running' })).showing).toBe(1);
   });
 });

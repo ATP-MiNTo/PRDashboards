@@ -15,6 +15,8 @@ entry for that version. There is no "Unreleased" section.
   not refresh the snapshot.
 - Notes that were kept in the browser are imported once: on the first load the notes for listed pull requests that the
   server has none for are sent in sequential requests of at most 100 notes, and the browser copy is removed after the server accepted them.
+- Size tabs above the list (All, Small under 100 lines, Medium 100 to 400, Large over 400) with a count on each. They
+  narrow the list and the stat tiles, and the choice is remembered in the browser.
 
 ### Changed
 
