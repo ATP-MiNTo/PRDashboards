@@ -68,6 +68,10 @@ type SyncWrite struct {
 	Activity []ActivityRow
 	Retries  []RetryRow
 	Firings  []Firing
+	// Moved lists the tickets the rules moved and the status they went to. The history tickets of
+	// pull requests merged at or after MovedSince take that status.
+	Moved      []TicketStatus
+	MovedSince time.Time
 }
 
 // Empty reports whether there is nothing to write.
@@ -187,7 +191,10 @@ func writeSync(ctx context.Context, tx *sql.Tx, now time.Time, w SyncWrite) erro
 	if _, err := insertRetries(ctx, tx, now, w.Retries); err != nil {
 		return err
 	}
-	return insertFirings(ctx, tx, now, w.Firings)
+	if err := insertFirings(ctx, tx, now, w.Firings); err != nil {
+		return err
+	}
+	return setHistoryStatuses(ctx, tx, w.Moved, w.MovedSince)
 }
 
 // SaveSync stores the snapshot together with the result of an evaluation in one transaction.

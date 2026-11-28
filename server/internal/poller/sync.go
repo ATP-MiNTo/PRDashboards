@@ -271,6 +271,7 @@ func (p *Poller) fire(ctx context.Context, site jira.Site, firings []rules.Firin
 		})
 	}
 	_ = g.Wait()
+	w.MovedSince = p.cfg.Clock().Add(-mergedWindow)
 	for i, j := range jobs {
 		d := done[i]
 		if d.skip {
@@ -282,6 +283,7 @@ func (p *Poller) fire(ctx context.Context, site jira.Site, firings []rules.Firin
 			w.Retries = append(w.Retries, *d.retry)
 		}
 		if d.moved != nil {
+			w.Moved = append(w.Moved, store.TicketStatus{Ticket: j.f.Ticket, Status: d.moved.ToStatus})
 			p.mu.Lock()
 			if issue, ok := p.jira.issues[j.f.Ticket]; ok {
 				issue.Status, issue.StatusCategory = d.moved.ToStatus, d.moved.ToCategory

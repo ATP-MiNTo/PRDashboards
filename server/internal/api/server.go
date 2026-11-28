@@ -31,6 +31,8 @@ type Poller interface {
 	Baseline(ctx context.Context, rs []rules.Rule) ([]store.Firing, error)
 	Reschedule()
 	ProjectKeys() []string
+	HistoryImport(ctx context.Context) gen.HistoryImport
+	StartHistoryImport(since time.Time) gen.HistoryImport
 }
 
 // Jira is what the handlers need from the Jira client.
@@ -43,6 +45,8 @@ type Jira interface {
 // Accounts is what the handlers need from the connected accounts: the selected Jira site.
 type Accounts interface {
 	JiraSite(ctx context.Context) (jira.Site, error)
+	// GitHubTokens lists the connected GitHub credentials; no credential is an error wrapping auth.ErrNotConnected.
+	GitHubTokens(ctx context.Context) ([]auth.GitHubCredential, error)
 }
 
 // Config holds what the handler needs.

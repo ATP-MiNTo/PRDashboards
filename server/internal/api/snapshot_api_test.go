@@ -40,6 +40,8 @@ type stubPoller struct {
 	preview       poller.RulePreview
 	baseline      []store.Firing
 	projects      []string
+	started       []time.Time
+	imp           gen.HistoryImport
 }
 
 func newStubPoller(prs ...gen.SnapshotPr) *stubPoller {
@@ -108,6 +110,21 @@ func (s *stubPoller) Reschedule() {
 	s.reschedules++
 }
 func (s *stubPoller) ProjectKeys() []string { return s.projects }
+func (s *stubPoller) HistoryImport(context.Context) gen.HistoryImport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.imp.State == "" {
+		return gen.HistoryImport{State: "idle"}
+	}
+	return s.imp
+}
+func (s *stubPoller) StartHistoryImport(since time.Time) gen.HistoryImport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.started = append(s.started, since)
+	s.imp = gen.HistoryImport{State: "running", WindowsTotal: 12}
+	return s.imp
+}
 func (s *stubPoller) counts() (triggers, relinks, reschedules int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,10 +157,17 @@ func (j *stubJira) Transitions(_ context.Context, site, _ string) ([]jira.Transi
 }
 
 type stubAccounts struct {
-	site jira.Site
-	err  error
+	site     jira.Site
+	err      error
+	tokenErr error
 }
 
+func (a stubAccounts) GitHubTokens(context.Context) ([]auth.GitHubCredential, error) {
+	if a.tokenErr != nil {
+		return nil, a.tokenErr
+	}
+	return []auth.GitHubCredential{{ID: "t1", Token: "tok"}}, nil
+}
 func (a stubAccounts) JiraSite(context.Context) (jira.Site, error) { return a.site, a.err }
 
 type snapRig struct {

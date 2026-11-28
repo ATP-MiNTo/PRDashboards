@@ -106,6 +106,8 @@ func (p *Poller) refresh(ctx context.Context, req request) error {
 	p.mu.Unlock()
 	out := p.runRules(ctx, now, state, ls, site, st.ExcludedStatuses, rules.Mode(st.MultiPrTickets))
 
+	history := p.historyOf(resolved, out.write.Moved)
+
 	p.mu.Lock()
 	version := p.version + 1
 	snap := build(buildInput{
@@ -143,7 +145,7 @@ func (p *Poller) refresh(ctx context.Context, req request) error {
 		p.mu.Unlock()
 		saveErr = p.cfg.Store.SaveRefresh(ctx, store.Refresh{Prune: prune,
 			Now: now, DefaultMethod: st.DefaultMethod, Repos: repoRows(p.gh.prs), PRs: prRows(p.gh.prs),
-			Links: linkRows(ls), Resolved: resolved, Version: version, Snapshot: data, Sync: out.write,
+			Links: linkRows(ls), Resolved: resolved, History: history, Version: version, Snapshot: data, Sync: out.write,
 		})
 	} else if out.write.Empty() {
 		if !unchanged {
@@ -488,4 +490,55 @@ func (p *Poller) failJira(now time.Time, err error) {
 	}
 	p.jiraBackoff = now.Add(wait)
 	p.jiraFails++
+}
+
+// historyOf builds the history rows of the pull requests this refresh found merged, from the
+// previous snapshot: no GitHub call. A ticket has the status Jira reports now (after the rule moves
+// of this refresh) and counts as moved when a rule moved it. A pull request the previous snapshot
+// does not have is skipped.
+func (p *Poller) historyOf(resolved []store.Resolution, moved []store.TicketStatus) []store.HistoryRow {
+	var rows []store.HistoryRow
+	var prev map[string]gen.SnapshotPr
+	byRule := make(map[string]struct{}, len(moved))
+	for _, m := range moved {
+		byRule[m.Ticket] = struct{}{}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, r := range resolved {
+		if r.State != "merged" || r.MergedAt == nil {
+			continue
+		}
+		if prev == nil {
+			prs := p.cur.Load().Snapshot.Prs
+			prev = make(map[string]gen.SnapshotPr, len(prs))
+			for _, pr := range prs {
+				prev[pr.Id] = pr
+			}
+		}
+		pr, ok := prev[r.ID]
+		if !ok {
+			continue
+		}
+		row := store.HistoryRow{
+			PRID: pr.Id, Repo: pr.Repo.NameWithOwner, Number: pr.Number, Title: pr.Title, Author: pr.Author,
+			MergedAt: *r.MergedAt, Additions: pr.Additions, Deletions: pr.Deletions, Source: store.SourceGitHub,
+		}
+		for _, role := range pr.Roles {
+			row.Roles = append(row.Roles, string(role))
+		}
+		for _, t := range pr.Tickets {
+			ht := store.HistoryTicket{Key: t.Key, Status: t.Status, Outcome: store.OutcomeLeft}
+			if issue, found := p.jira.issues[t.Key]; found && issue.Status != "" {
+				status := issue.Status
+				ht.Status = &status
+			}
+			if _, did := byRule[t.Key]; did {
+				ht.Outcome = store.OutcomeMoved
+			}
+			row.Tickets = append(row.Tickets, ht)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }

@@ -95,6 +95,21 @@ type fakeGitHub struct {
 	mergedByToken map[string]map[string]time.Time
 	openTokens    []string
 	mergedTokens  []string
+
+	// between answers MergedBetween; windows records the first and last day of every call.
+	between func(first, last time.Time) (github.SearchResult, error)
+	windows []string
+}
+
+func (f *fakeGitHub) MergedBetween(_ context.Context, _ string, first, last time.Time) (github.SearchResult, error) {
+	f.mu.Lock()
+	f.windows = append(f.windows, first.Format("2006-01-02")+".."+last.Format("2006-01-02"))
+	fn := f.between
+	f.mu.Unlock()
+	if fn == nil {
+		return github.SearchResult{}, nil
+	}
+	return fn(first, last)
 }
 
 func (f *fakeGitHub) SearchOpen(_ context.Context, token string) (github.SearchResult, error) {

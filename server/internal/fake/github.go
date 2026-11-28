@@ -48,6 +48,9 @@ type githubConfig struct {
 	// READ: the dashboard blocks Merge and Ready for it up front. Every other repository answers
 	// WRITE.
 	ReadOnly bool `json:"readOnly"`
+	// Past adds three pull requests merged 10, 40 and 200 days ago, found by the history import
+	// search (merged:A..B) and by nothing else.
+	Past bool `json:"past"`
 	// Approved lists the numbers of pull requests that GitHub reports as approved.
 	Approved []int `json:"approved"`
 	// reviews and ready are what the review actions changed (see githubState); fixturePRs applies

@@ -39,6 +39,9 @@ var (
 //go:embed merged_prs.graphql
 var mergedPRsQuery string
 
+//go:embed import_prs.graphql
+var importPRsQuery string
+
 const (
 	// OpenAssignedQuery is the search for open pull requests assigned to the viewer. With
 	// OpenAuthoredQuery and OpenReviewQuery it makes the three searches of TECH_SPEC 10.2, and the
@@ -150,6 +153,8 @@ type PR struct {
 	ReviewRequests   []string
 	// Author is the login of the user who opened the pull request, empty for a deleted account.
 	Author string
+	// MergedAt is set by the history import search only.
+	MergedAt *time.Time
 	// UpdatedAt is when the pull request last changed on GitHub; Additions and Deletions are the
 	// lines of its diff. They come with the search, without an extra call.
 	UpdatedAt *time.Time
@@ -338,8 +343,13 @@ func (c *Client) SearchOpen(ctx context.Context, token string) (SearchResult, er
 
 // searchOpenQuery runs one paginated open pull request search.
 func (c *Client) searchOpenQuery(ctx context.Context, token, q string) (SearchResult, error) {
+	return c.searchPRs(ctx, token, openPRsQuery, q)
+}
+
+// searchPRs runs one paginated search with the given document and collects its pull requests.
+func (c *Client) searchPRs(ctx context.Context, token, doc, q string) (SearchResult, error) {
 	var res SearchResult
-	err := c.paginate(ctx, token, openPRsQuery, q, &res.Requests, &res.RateLimit, func(p *searchPage, _ int, h http.Header) error {
+	err := c.paginate(ctx, token, doc, q, &res.Requests, &res.RateLimit, func(p *searchPage, _ int, h http.Header) error {
 		res.Total = p.Data.Search.IssueCount
 		if res.Viewer == "" {
 			res.Viewer = p.Data.Viewer.Login
@@ -357,6 +367,30 @@ func (c *Client) searchOpenQuery(ctx context.Context, token, q string) (SearchRe
 	}, &res.Incomplete)
 	res.Capped = res.Total > SearchCap
 	return res, err
+}
+
+// MergedBetween searches the pull requests merged from the first to the last day, both included
+// and read as UTC dates, that were assigned to the token's user and that the token's user opened:
+// two concurrent searches with the lean import query (no checks or reviews), merged by node id with
+// Roles set, like SearchOpen. Capped is set when either search has more results than GitHub returns,
+// so the caller can ask again for a smaller window.
+func (c *Client) MergedBetween(ctx context.Context, token string, first, last time.Time) (SearchResult, error) {
+	span := " merged:" + first.UTC().Format("2006-01-02") + ".." + last.UTC().Format("2006-01-02")
+	var res [2]SearchResult
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i, q := range []string{"is:pr is:merged assignee:@me" + span, "is:pr is:merged author:@me" + span} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i], errs[i] = c.searchPRs(ctx, token, importPRsQuery, q)
+		}()
+	}
+	wg.Wait()
+	if err := pickError(errs[:]); err != nil {
+		return SearchResult{}, err
+	}
+	return mergeSearches(res[0], res[1], SearchResult{}), nil
 }
 
 // pickError returns the error of a set of concurrent searches: a rejected token first, then a
@@ -688,6 +722,7 @@ func (n rawPR) pr() PR {
 			SquashAllowed: n.Repository.SquashMergeAllowed, MergeAllowed: n.Repository.MergeCommitAllowed,
 			RebaseAllowed: n.Repository.RebaseMergeAllowed, ViewerPermission: n.Repository.ViewerPermission,
 		},
+		MergedAt:  n.MergedAt,
 		UpdatedAt: n.UpdatedAt, Additions: n.Additions, Deletions: n.Deletions,
 		CI: CI{State: CINone},
 	}

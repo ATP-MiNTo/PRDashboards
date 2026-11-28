@@ -66,6 +66,8 @@ type Merged struct {
 	// Firings are the fingerprints of the rules that hold for the tickets this merge handled, so the
 	// sync engine does not move them again.
 	Firings []Firing
+	// History is the merged pull request to record with the merge, or nil (a queued merge).
+	History *HistoryRow
 	Encode  func(retryIDs map[string]int64) ([]byte, error)
 }
 
@@ -131,6 +133,11 @@ func (s *Store) RecordMerge(ctx context.Context, m Merged) error {
 		}
 		if err := insertFirings(ctx, tx, m.Now, m.Firings); err != nil {
 			return err
+		}
+		if m.History != nil {
+			if _, err := insertHistory(ctx, tx, m.Now, []HistoryRow{*m.History}); err != nil {
+				return err
+			}
 		}
 		result, err := m.Encode(ids)
 		if err != nil {
@@ -224,6 +231,13 @@ func (s *Store) FinishRetry(ctx context.Context, id int64, now time.Time, act Ac
 		var res sql.Result
 		var err error
 		if act.Result == "ok" {
+			// The history ticket takes the status the retry moved it to, before the retry goes.
+			if _, err = tx.ExecContext(ctx,
+				`UPDATE pr_history_tickets SET outcome = 'moved', status = r.to_status
+				 FROM (SELECT pr_id, ticket_key, to_status FROM pending_retries WHERE id = ? AND pr_id IS NOT NULL) r
+				 WHERE pr_history_tickets.pr_id = r.pr_id AND pr_history_tickets.ticket_key = r.ticket_key`, id); err != nil {
+				return err
+			}
 			res, err = tx.ExecContext(ctx, `DELETE FROM pending_retries WHERE id = ?`, id)
 		} else {
 			res, err = tx.ExecContext(ctx, `UPDATE pending_retries SET last_error = ? WHERE id = ?`, act.Error, id)

@@ -104,3 +104,28 @@ func TestNodesCarryTheViewerRoleOfTheirRepository(t *testing.T) {
 		t.Errorf("oss/lib: %q, want READ", got)
 	}
 }
+
+func TestImportSearchFiltersByMergedDatesAndRole(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	ids := func(q string) []string {
+		_, body := searchBody(q, githubConfig{Past: true}, nil, now)
+		var out []string
+		for _, n := range body["data"].(map[string]any)["search"].(map[string]any)["nodes"].([]any) {
+			out = append(out, n.(map[string]any)["title"].(string))
+		}
+		return out
+	}
+	// 10 days ago is 2026-11-18, 40 days ago is 2026-10-19, 200 days ago is 2026-05-12.
+	if got := ids("is:pr is:merged assignee:@me merged:2026-11-01..2026-11-30"); len(got) != 1 || got[0] != "INP-101 Old login fix" {
+		t.Fatalf("%v", got)
+	}
+	if got := ids("is:pr is:merged author:@me merged:2026-10-01..2026-11-30"); len(got) != 1 || got[0] != "OPS-12 Rotate staging keys" {
+		t.Fatalf("%v", got)
+	}
+	if got := ids("is:pr is:merged author:@me merged:2026-05-12..2026-05-12"); len(got) != 1 {
+		t.Fatalf("a single day includes the whole day: %v", got)
+	}
+	if got := ids("is:pr is:merged author:@me merged:2026-05-13..2026-10-18"); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

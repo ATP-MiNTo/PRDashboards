@@ -217,7 +217,7 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 	}
 	err = s.cfg.Store.RecordMerge(ctx, store.Merged{
 		Now: s.cfg.Clock(), PRID: req.PRID, Key: req.IdempotencyKey, Activity: acts, Retries: retries,
-		Firings: firings,
+		Firings: firings, History: historyOf(view, pr, res, s.cfg.Clock()),
 		Encode: func(ids map[string]int64) ([]byte, error) {
 			for i := range res.Steps {
 				if res.Steps[i].State == StateFailed && res.Steps[i].Kind == StepTransition {
@@ -553,4 +553,39 @@ func (s *Service) Retry(ctx context.Context, id int64) (Step, error) {
 	}
 	s.cfg.Refresh([]string{row.TicketKey})
 	return o.step, nil
+}
+
+// historyOf is the history row of a merge that happened: what the pull request was, why it was
+// listed, and what became of each linked ticket. A moved ticket has the status it went to, a ticket
+// whose move failed or that was left has the status the snapshot showed.
+func historyOf(view Linked, pr github.PR, res Result, now time.Time) *store.HistoryRow {
+	row := &store.HistoryRow{
+		PRID: pr.ID, Repo: pr.Repo.NameWithOwner, Number: pr.Number, Title: pr.Title,
+		MergedAt: now.Unix(), Additions: &pr.Additions, Deletions: &pr.Deletions,
+		Roles: view.Roles, Source: store.SourceDashboard,
+	}
+	if pr.Author != "" {
+		row.Author = &pr.Author
+	}
+	steps := make(map[string]Step, len(res.Steps))
+	for _, st := range res.Steps {
+		if st.Kind == StepTransition {
+			steps[st.Ticket] = st
+		}
+	}
+	for _, key := range view.Tickets {
+		t := store.HistoryTicket{Key: key, Outcome: store.OutcomeLeft}
+		if status, ok := view.TicketStatus[key]; ok && status != "" {
+			t.Status = &status
+		}
+		switch st := steps[key]; st.State {
+		case StateOK:
+			to := st.ToStatus
+			t.Outcome, t.Status = store.OutcomeMoved, &to
+		case StateFailed:
+			t.Outcome = store.OutcomeFailed
+		}
+		row.Tickets = append(row.Tickets, t)
+	}
+	return row
 }

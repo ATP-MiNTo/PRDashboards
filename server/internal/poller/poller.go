@@ -28,6 +28,9 @@ import (
 type Store interface {
 	GetSettings(ctx context.Context) (store.Settings, error)
 	LoadSnapshot(ctx context.Context) (store.StoredSnapshot, error)
+	RecordHistory(ctx context.Context, rows []store.HistoryRow) (int, error)
+	HistoryImportState(ctx context.Context) ([]byte, error)
+	SaveHistoryImportState(ctx context.Context, raw []byte) error
 	SaveRefresh(ctx context.Context, r store.Refresh) error
 	SaveSnapshot(ctx context.Context, version int64, data []byte, now time.Time) error
 	SaveSync(ctx context.Context, version int64, data []byte, now time.Time, w store.SyncWrite) error
@@ -41,6 +44,7 @@ type Store interface {
 type GitHub interface {
 	SearchOpen(ctx context.Context, token string) (github.SearchResult, error)
 	SearchMerged(ctx context.Context, token string, since time.Time) (github.MergedResult, error)
+	MergedBetween(ctx context.Context, token string, first, last time.Time) (github.SearchResult, error)
 }
 
 // Jira is the lookup client.
@@ -135,6 +139,11 @@ type Poller struct {
 	closed  bool
 	flights sync.WaitGroup
 	fl      *flight
+	// runMu serializes the work that talks to GitHub: a refresh, and one window of the history import.
+	runMu   sync.Mutex
+	imp     gen.HistoryImport
+	impLoad bool
+	impRun  bool
 	version int64
 	// sum is the fingerprint of the current snapshot, and sumOK says it was computed.
 	sum   [sha256.Size]byte
@@ -205,12 +214,20 @@ func (p *Poller) Linked(id string) (merge.Linked, bool) {
 		return merge.Linked{}, false
 	}
 	keys := make([]string, len(pr.Tickets))
+	status := map[string]string{}
 	for i, t := range pr.Tickets {
 		keys[i] = t.Key
+		if t.Status != nil {
+			status[t.Key] = *t.Status
+		}
+	}
+	roles := make([]string, len(pr.Roles))
+	for i, r := range pr.Roles {
+		roles[i] = string(r)
 	}
 	l := merge.Linked{
 		RepoID: pr.Repo.Id, NameWithOwner: pr.Repo.NameWithOwner, Number: pr.Number, Tickets: keys,
-		ApprovalsRequired: pr.Approvals.Need,
+		Roles: roles, TicketStatus: status, ApprovalsRequired: pr.Approvals.Need,
 	}
 	if pr.Repo.TokenId != nil {
 		l.TokenID = *pr.Repo.TokenId
@@ -399,7 +416,9 @@ func (p *Poller) start(req request) *flight {
 	p.publishStatus()
 	go func() {
 		defer p.flights.Done()
+		p.runMu.Lock()
 		f.err = p.refresh(ctx, req)
+		p.runMu.Unlock()
 		if f.err != nil {
 			p.cfg.Log.ErrorContext(ctx, "refresh failed", "err", f.err)
 		}

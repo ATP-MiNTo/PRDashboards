@@ -50,7 +50,9 @@ type Refresh struct {
 	PRs           []PRRow
 	Links         []LinkRow
 	Resolved      []Resolution
-	Version       int64
+	// History holds the pull requests that merged since the last refresh, recorded in the same transaction.
+	History []HistoryRow
+	Version int64
 	// Snapshot is the compressed snapshot; empty leaves the stored one as it is.
 	Snapshot []byte
 	// Prune asks for the rows older than Retention to be dropped in this transaction. The poller
@@ -157,6 +159,9 @@ func (s *Store) SaveRefresh(ctx context.Context, r Refresh) error {
 			if _, err := tx.ExecContext(ctx, st.sql, st.args...); err != nil {
 				return err
 			}
+		}
+		if _, err := insertHistory(ctx, tx, r.Now, r.History); err != nil {
+			return err
 		}
 		if err := writeSync(ctx, tx, r.Now, r.Sync); err != nil {
 			return err

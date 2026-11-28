@@ -76,6 +76,10 @@ type Linked struct {
 	NameWithOwner string
 	Number        int
 	Tickets       []string
+	// Roles say why the pull request is listed (assigned, authored, reviewer), and TicketStatus holds the Jira
+	// status each linked ticket has in the snapshot (absent when unknown). Both go to the history row.
+	Roles        []string
+	TicketStatus map[string]string
 	// ApprovalsRequired is the repository's approvals setting as the current snapshot has it, 0 to
 	// 10; 0 means nothing is required and a value outside the range means the same (NeedOf).
 	ApprovalsRequired int

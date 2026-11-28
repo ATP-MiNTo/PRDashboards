@@ -856,6 +856,78 @@ paths:
           description: Dismissed.
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/history:
+    get:
+      operationId: getHistory
+      summary: The merged pull requests of a date range, newest first
+      description: >
+        Reads stored state only, no GitHub or Jira call. Rows with mergedAt in [from, to), at most
+        5000 (truncated says there were more). Tickets come with the rows, so a read is two queries.
+        Only the server writes history: a dashboard merge, a merge the poller sees, or the import.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Start of the range, Unix seconds, included.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: to
+          in: query
+          required: true
+          description: End of the range, Unix seconds, excluded. Must be above from, and at most 10 years after it (422 otherwise).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: The rows of the range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/history/import:
+    get:
+      operationId: getHistoryImport
+      summary: The status of the history import
+      description: The running import, else the last finished one, else idle. Reads stored state only.
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryImport'
+    post:
+      operationId: startHistoryImport
+      summary: Import the merged pull requests of the past year, once
+      description: >
+        Starts one background job that reads the pull requests assigned to the person or opened by
+        the person that merged since the given day, two searches per calendar month window, and one
+        Jira lookup per 100 ticket keys. It runs between refreshes, never beside one. A second call
+        while it runs starts nothing and returns the running status. Progress is announced by the
+        history-import event on /events. Pull requests already in history are kept as they are.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistoryImportRequest'
+      responses:
+        '202':
+          description: The import is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryImport'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
   /api/activity:
     get:
       operationId: getActivity
@@ -2285,6 +2357,109 @@ components:
           type: integer
           format: int64
           nullable: true
+    HistoryTicket:
+      type: object
+      additionalProperties: false
+      required: [key, status, outcome, retryId]
+      properties:
+        key:
+          type: string
+        status:
+          type: string
+          nullable: true
+          description: The Jira status of the ticket after the merge, null when unknown.
+        outcome:
+          type: string
+          description: One of moved, left, failed. (Not an enum here, so the generated Go constants keep their names.)
+        retryId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The pending retry of a failed move, for POST /api/retries/{id}.
+    HistoryItem:
+      type: object
+      additionalProperties: false
+      required: [prId, repo, number, title, author, mergedAt, additions, deletions, roles, source, tickets]
+      properties:
+        prId:
+          type: string
+        repo:
+          type: string
+          description: nameWithOwner. The web builds the link from it and the number.
+        number:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+          nullable: true
+        mergedAt:
+          type: string
+          format: date-time
+        additions:
+          type: integer
+          nullable: true
+        deletions:
+          type: integer
+          nullable: true
+        roles:
+          type: array
+          description: assigned and/or authored.
+          items:
+            type: string
+        source:
+          type: string
+          description: Who recorded it, one of dashboard, github, import.
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryTicket'
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+        truncated:
+          type: boolean
+    HistoryImportRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        since:
+          type: string
+          format: date
+          description: First day to read, YYYY-MM-DD (UTC). Default is today minus 365 days. At most 5 years back and not in the future (422).
+    HistoryImport:
+      type: object
+      additionalProperties: false
+      required: [state, since, windowsDone, windowsTotal, imported, finishedAt, error]
+      properties:
+        state:
+          type: string
+          description: One of idle, running, done, failed.
+        since:
+          type: string
+          format: date
+          nullable: true
+        windowsDone:
+          type: integer
+        windowsTotal:
+          type: integer
+        imported:
+          type: integer
+          description: Pull requests added, not counting ones history already had.
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+          description: A problem code (rate_limited, not_connected, upstream_error) when state is failed.
     Problem:
       type: object
       additionalProperties: false

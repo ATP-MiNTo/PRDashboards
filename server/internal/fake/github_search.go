@@ -350,6 +350,58 @@ func (p fixturePR) nodeAs(now time.Time, moved bool, state, permission string) m
 	}
 }
 
+// pastPR is a pull request merged in the past, found only by the history import search.
+type pastPR struct {
+	repo, title, head, author string
+	number                    int
+	mergedAgo                 time.Duration
+	assigned, authored        bool
+	additions, deletions      int
+}
+
+func pastPRs() []pastPR {
+	const day = 24 * time.Hour
+	return []pastPR{
+		{repo: "acme/web", number: 90, title: "INP-101 Old login fix", head: "fix/INP-101-login", author: "priya", mergedAgo: 10 * day, assigned: true, additions: 30, deletions: 4},
+		{repo: "acme/api", number: 60, title: "OPS-12 Rotate staging keys", head: "chore/keys", author: "octocat", mergedAgo: 40 * day, authored: true, additions: 8, deletions: 8},
+		{repo: "acme/web", number: 55, title: "Clean up the build", head: "chore/build", author: "octocat", mergedAgo: 200 * day, assigned: true, authored: true, additions: 120, deletions: 300},
+	}
+}
+
+func (p pastPR) id() string {
+	return fmt.Sprintf("PR_%s_%d", strings.ReplaceAll(p.repo, "/", "_"), p.number)
+}
+
+// importBody answers the history import search: merged:A..B (UTC days, both included) and the
+// role of the query, with the lean fields.
+func importBody(query string, now time.Time) map[string]any {
+	var first, last time.Time
+	if _, rest, ok := strings.Cut(query, " merged:"); ok {
+		a, b, _ := strings.Cut(strings.Fields(rest)[0], "..")
+		first, _ = time.Parse("2006-01-02", a)
+		last, _ = time.Parse("2006-01-02", b)
+		last = last.Add(24 * time.Hour)
+	}
+	assignee, author := strings.Contains(query, "assignee:@me"), strings.Contains(query, "author:@me")
+	nodes := []any{}
+	for _, p := range pastPRs() {
+		at := now.Add(-p.mergedAgo)
+		if at.Before(first) || !at.Before(last) || (assignee && !p.assigned) || (author && !p.authored) {
+			continue
+		}
+		nodes = append(nodes, map[string]any{
+			"__typename": "PullRequest", "id": p.id(), "number": p.number, "title": p.title, "mergedAt": at.UTC().Format(time.RFC3339),
+			"additions": p.additions, "deletions": p.deletions, "headRefName": p.head,
+			"author":     map[string]any{"login": p.author},
+			"repository": map[string]any{"id": "R_" + strings.ReplaceAll(p.repo, "/", "_"), "nameWithOwner": p.repo},
+		})
+	}
+	return map[string]any{"data": map[string]any{
+		"rateLimit": map[string]any{"limit": 5000, "cost": 1, "remaining": 4890, "resetAt": now.Add(time.Hour).UTC().Format(time.RFC3339)},
+		"search":    map[string]any{"issueCount": len(nodes), "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes},
+	}}
+}
+
 // searchBody answers the open and merged pull request searches, honouring assignee:@me, author:@me
 // and review-requested:@me, so the dashboard's union of the three searches is exercised. With the sso option the pull
 // requests of acme-corp are left out, as GitHub does for an organization that has not authorized
@@ -363,6 +415,9 @@ func searchBody(query string, cfg githubConfig, merged []string, now time.Time) 
 func searchBodyFor(token, query string, cfg githubConfig, merged []string, now time.Time) (header map[string]string, body map[string]any) {
 	sso, moved := cfg.SSO, cfg.HeadMoved
 	login := loginOf(token)
+	if cfg.Past && strings.Contains(query, " merged:") {
+		return nil, importBody(query, now)
+	}
 	data := map[string]any{
 		"rateLimit": map[string]any{"limit": 5000, "cost": 1, "remaining": 4900, "resetAt": now.Add(time.Hour).UTC().Format(time.RFC3339)},
 	}
