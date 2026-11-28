@@ -114,3 +114,45 @@ func TestImportNotesAddsOnlyMissingNotesOfOpenPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSetNoteRefusesAPullRequestThatIsNotOpen(t *testing.T) {
+	s, path, clock := open(t)
+	ctx := context.Background()
+	if err := s.SaveRefresh(ctx, baseRefresh(clock.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDB(t, path).Exec(`UPDATE prs SET state = 'merged' WHERE id = 'P1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNote(ctx, "P1", "late"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("merged pr: %v", err)
+	}
+	if n := count(t, path, `SELECT count(*) FROM pr_notes`); n != 0 {
+		t.Fatalf("rows %d", n)
+	}
+}
+
+func TestDeletingAPullRequestRowDeletesItsNote(t *testing.T) {
+	s, path, clock := open(t)
+	ctx := context.Background()
+	if err := s.SaveRefresh(ctx, baseRefresh(clock.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNote(ctx, "P2", "bye"); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := rawDB(t, path).Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `DELETE FROM prs WHERE id = 'P2'`); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, path, `SELECT count(*) FROM pr_notes`); n != 0 {
+		t.Fatalf("note left behind: %d", n)
+	}
+}

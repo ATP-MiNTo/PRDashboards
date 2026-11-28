@@ -26,12 +26,12 @@ func (s *Store) Notes(ctx context.Context) (map[string]string, error) {
 }
 
 // SetNote stores the trimmed text as the note of a pull request, or deletes the note when the
-// trimmed text is empty. It returns ErrNotFound when the pull request is not stored.
+// trimmed text is empty. It returns ErrNotFound when the pull request is not stored or not open.
 func (s *Store) SetNote(ctx context.Context, prID, text string) error {
 	text = strings.TrimSpace(text)
 	return s.Write(ctx, func(tx *sql.Tx) error {
 		var found int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM prs WHERE id = ?`, prID).Scan(&found); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM prs WHERE id = ? AND state = 'open'`, prID).Scan(&found); err != nil {
 			return err
 		}
 		if found == 0 {

@@ -111,3 +111,19 @@ func TestImportNotesAddsMissingOnes(t *testing.T) {
 		t.Fatalf("the poller was woken: %d %d %d", triggers, relinks, reschedules)
 	}
 }
+
+func TestPutPrNoteForAPullRequestThatIsNotOpen(t *testing.T) {
+	g := notesRig(t)
+	if err := g.store.SaveRefresh(context.Background(), store.Refresh{
+		Now: g.clock.Now(), DefaultMethod: "merge", Version: 2, Snapshot: []byte("x"),
+		Repos:    []store.RepoRow{{ID: "R1", NameWithOwner: "acme/web"}},
+		PRs:      []store.PRRow{{ID: "PR_1", RepoID: "R1", Number: 1, Title: "t", HeadBranch: "h", BaseBranch: "main", HeadSHA: "s"}},
+		Resolved: []store.Resolution{{ID: "PR_2", State: "merged"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantProblem(t, g.do(http.MethodPut, "/api/prs/PR_2/note", `{"text":"late"}`, g.l.write()...), http.StatusNotFound, "not_found")
+	if w := g.do(http.MethodPut, "/api/prs/PR_1/note", `{"text":"open"}`, g.l.write()...); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
