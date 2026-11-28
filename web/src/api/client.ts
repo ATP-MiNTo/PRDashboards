@@ -160,6 +160,19 @@ export const putPrTickets = (id: string, links: TicketLinks) =>
 
 export type Notes = Schemas['Notes'];
 
+export type HistoryItem = Schemas['HistoryItem'];
+export type HistoryTicketItem = Schemas['HistoryTicket'];
+export type HistoryPage = Schemas['HistoryPage'];
+export type HistoryImport = Schemas['HistoryImport'];
+
+/** The merged pull requests of [from, to), both Unix seconds. The server reads its own database. */
+export const getHistory = (from: number, to: number) =>
+  json<HistoryPage>('GET', `/api/history?from=${from}&to=${to}`);
+export const getHistoryImport = () => json<HistoryImport>('GET', '/api/history/import');
+/** Starts the one-time import of the past year. `since` is a YYYY-MM-DD day; without it the server takes a year back. */
+export const startHistoryImport = (since?: string) =>
+  json<HistoryImport>('POST', '/api/history/import', since ? { since } : undefined);
+
 export const getNotes = () => json<Notes>('GET', '/api/notes');
 export const putNote = (id: string, text: string) =>
   json<Notes>('PUT', `/api/prs/${encodeURIComponent(id)}/note`, { text });

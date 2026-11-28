@@ -1,140 +1,375 @@
 import { describe, expect, it } from 'vitest';
-import type { MergeResult, MergeStep } from '@/api/client';
-import { pr, ticket } from '@/test-fixtures';
-import { historyEntry, historyUrl, matchesHistory, mergedWhen, ticketText } from './history';
-import { searchTerms } from './search';
+import type { HistoryItem } from '@/api/client';
+import {
+  DEFAULT_RANGE,
+  applyTile,
+  csv,
+  csvCell,
+  csvName,
+  filterRows,
+  historyRow,
+  historySizeCounts,
+  historyUrl,
+  jiraTicketUrl,
+  localIso,
+  matchesHistory,
+  mergedWhen,
+  parseDay,
+  parseRange,
+  prsCsv,
+  rangeOf,
+  summary,
+  ticketText,
+  ticketsCsv,
+  type HistoryRow,
+  type RangeChoice,
+} from './history';
 
-const step = (over: Partial<MergeStep>): MergeStep => ({
-  kind: 'transition',
-  ticket: null,
-  state: 'ok',
-  message: null,
-  toStatus: null,
-  retryId: null,
-  ...over,
-});
-const result = (steps: MergeStep[]): MergeResult => ({
-  prId: 'PR_1',
-  method: 'squash',
-  sha: 'abc',
-  steps,
-});
-const merged = step({ kind: 'merge' });
+function item(over: Partial<HistoryItem> = {}): HistoryItem {
+  return {
+    prId: 'PR_1',
+    repo: 'acme/web',
+    number: 7,
+    title: 'Fix login',
+    author: 'ana',
+    mergedAt: '2026-11-24T10:00:00Z',
+    additions: 10,
+    deletions: 2,
+    roles: ['authored'],
+    source: 'dashboard',
+    tickets: [{ key: 'INP-1', status: 'Done', outcome: 'moved', retryId: null }],
+    ...over,
+  };
+}
 
-describe('historyEntry', () => {
-  const p = pr('PR_1', 490, {
-    title: 'Invoice export',
-    author: 'tomas',
-    additions: 74,
-    deletions: 20,
-    tickets: [
-      ticket('INP-1', { status: 'In Review' }),
-      ticket('INP-2', { status: 'To Do' }),
-      ticket('INP-3', { status: 'QA' }),
-    ],
-  });
+function row(over: Partial<HistoryRow> = {}): HistoryRow {
+  return { ...historyRow(item()), ...over };
+}
 
-  it('carries what the row shows from the pull request as it was', () => {
-    const e = historyEntry(p, result([merged]), 1000);
-    expect(e).toMatchObject({
+describe('historyRow', () => {
+  it('maps an item', () => {
+    expect(historyRow(item())).toEqual({
       prId: 'PR_1',
-      title: 'Invoice export',
+      title: 'Fix login',
       repo: 'acme/web',
-      number: 490,
-      author: 'tomas',
-      additions: 74,
-      deletions: 20,
-      queued: false,
-      at: 1000,
-      otherFailed: false,
+      number: 7,
+      author: 'ana',
+      additions: 10,
+      deletions: 2,
+      roles: ['authored'],
+      source: 'dashboard',
+      at: Date.parse('2026-11-24T10:00:00Z'),
+      tickets: [{ key: 'INP-1', kind: 'moved', status: 'Done', retryId: null }],
     });
   });
 
-  it('says where each ticket went from the steps, and that the others were left', () => {
-    const e = historyEntry(
-      p,
-      result([
-        merged,
-        step({ ticket: 'INP-1', toStatus: 'Done' }),
-        step({ ticket: 'INP-2', state: 'failed', retryId: 7, message: 'no' }),
-        step({ ticket: 'INP-3', state: 'skipped' }),
-      ]),
-      0,
+  it('reads an outcome, source or role it does not know as the quiet one', () => {
+    const r = historyRow(
+      item({
+        source: 'else',
+        roles: ['authored', 'reviewer', 'x'],
+        tickets: [{ key: 'A-1', status: null, outcome: 'weird', retryId: null }],
+      }),
     );
-    expect(e.tickets.map(ticketText)).toEqual([
-      'INP-1 moved to Done',
-      'INP-2 did not move',
-      'INP-3 left in QA',
-    ]);
-    expect(e.tickets[1]?.retryId).toBe(7);
-    expect(e.problems).toEqual(['INP-2: no']);
-    expect(e.tickets[0]?.url).toBe('https://acme.atlassian.net/browse/INP-1');
+    expect(r.source).toBe('github');
+    expect(r.roles).toEqual(['authored', 'reviewer']);
+    expect(r.tickets[0]?.kind).toBe('left');
   });
+});
 
-  it('lists a ticket without a step as left, with or without a status', () => {
-    const q = pr('PR_2', 2, { tickets: [ticket('INP-9', { status: null })] });
-    expect(historyEntry(q, result([merged]), 0).tickets.map(ticketText)).toEqual([
-      'INP-9 left as it was',
-    ]);
-  });
-
-  it('knows a merge GitHub only queued, and a failure that is not a ticket', () => {
-    const e = historyEntry(
-      p,
-      result([
-        step({ kind: 'merge', state: 'queued' }),
-        step({ kind: 'delete_branch', state: 'failed', message: 'Branch is protected' }),
-        step({ ticket: 'INP-1', state: 'queued', toStatus: 'Done' }),
-      ]),
-      0,
-    );
-    expect(e.queued).toBe(true);
-    expect(e.otherFailed).toBe(true);
-    expect(e.problems).toEqual(['Branch is protected']);
-    expect(e.tickets[0] && ticketText(e.tickets[0])).toBe('INP-1 will move to Done');
-  });
-
-  it('lists a moved ticket the snapshot did not have', () => {
-    const e = historyEntry(
-      pr('PR_3', 3),
-      result([merged, step({ ticket: 'OPS-5', toStatus: 'Done' })]),
-      0,
-    );
-    expect(e.tickets).toEqual([
-      { key: 'OPS-5', kind: 'moved', status: 'Done', url: null, retryId: null },
-    ]);
-  });
-
-  it('builds the GitHub link from the repository and number', () => {
-    expect(historyUrl(historyEntry(p, result([merged]), 0))).toBe(
-      'https://github.com/acme/web/pull/490',
-    );
+describe('ticketText', () => {
+  it('says what became of a ticket', () => {
+    const t = (kind: 'moved' | 'left' | 'failed', status: string | null) =>
+      ticketText({ key: 'INP-1', kind, status, retryId: null });
+    expect(t('moved', 'Done')).toBe('INP-1 moved to Done');
+    expect(t('left', 'In Review')).toBe('INP-1 left in In Review');
+    expect(t('left', null)).toBe('INP-1 left as it was');
+    expect(t('failed', null)).toBe('INP-1 did not move');
   });
 });
 
 describe('matchesHistory', () => {
-  const e = historyEntry(
-    pr('PR_1', 490, { title: 'Invoice export', tickets: [ticket('INP-104')] }),
-    result([merged]),
-    0,
-  );
-  it('matches the title, the repository, the number and the ticket keys, every word', () => {
-    expect(matchesHistory(e, searchTerms(''))).toBe(true);
-    expect(matchesHistory(e, searchTerms('invoice'))).toBe(true);
-    expect(matchesHistory(e, searchTerms('acme/web #490'))).toBe(true);
-    expect(matchesHistory(e, searchTerms('inp-104 export'))).toBe(true);
-    expect(matchesHistory(e, searchTerms('invoice payments'))).toBe(false);
-  });
+  const r = row({ title: 'Add Login', number: 42 });
+  it.each([
+    [[], true],
+    [['login'], true],
+    [['acme/web', '42'], true],
+    [['inp-1'], true],
+    [['login', 'nope'], false],
+  ])('%j -> %s', (terms, want) => expect(matchesHistory(r, terms)).toBe(want));
 });
 
 describe('mergedWhen', () => {
-  const now = 10 * 24 * 3_600_000;
-  it('says it in the words of the design', () => {
-    expect(mergedWhen(now - 20_000, now)).toBe('just now');
-    expect(mergedWhen(now - 5 * 60_000, now)).toBe('5m ago');
-    expect(mergedWhen(now - 2 * 3_600_000, now)).toBe('2h ago');
-    expect(mergedWhen(now - 30 * 3_600_000, now)).toBe('Yesterday');
-    expect(mergedWhen(now - 3 * 24 * 3_600_000, now)).toBe('3d ago');
-    expect(mergedWhen(now + 5000, now)).toBe('just now');
+  const now = Date.parse('2026-11-24T12:00:00Z');
+  it.each([
+    [0, 'just now'],
+    [59_000, 'just now'],
+    [60_000, '1m ago'],
+    [59 * 60_000, '59m ago'],
+    [60 * 60_000, '1h ago'],
+    [23 * 3_600_000, '23h ago'],
+    [24 * 3_600_000, 'Yesterday'],
+    [49 * 3_600_000, '2d ago'],
+    [-5000, 'just now'],
+  ])('%d ms ago -> %s', (d, want) => expect(mergedWhen(now - d, now)).toBe(want));
+});
+
+describe('links', () => {
+  it('rebuilds the pull request link from validated parts', () => {
+    expect(historyUrl({ repo: 'acme/web', number: 7 })).toBe('https://github.com/acme/web/pull/7');
+    expect(historyUrl({ repo: 'acme', number: 7 })).toBeNull();
+    expect(historyUrl({ repo: 'acme/web', number: 0 })).toBeNull();
+  });
+  it('rebuilds the Jira link from the site and a valid key', () => {
+    expect(jiraTicketUrl('https://acme.atlassian.net/', 'INP-1')).toBe(
+      'https://acme.atlassian.net/browse/INP-1',
+    );
+    expect(jiraTicketUrl('https://acme.atlassian.net', 'inp-1')).toBeNull();
+    expect(jiraTicketUrl('https://acme.atlassian.net', 'A-1/../x')).toBeNull();
+    expect(jiraTicketUrl(undefined, 'INP-1')).toBeNull();
+  });
+});
+
+describe('date ranges', () => {
+  // The clock is passed in, and every day is the browser's local day.
+  const now = new Date(2026, 10, 24, 15, 30); // 24 November 2026, 15:30 local
+  const day = (y: number, m: number, d: number) =>
+    Math.floor(new Date(y, m - 1, d).getTime() / 1000);
+  const choice = (preset: RangeChoice['preset'], from = '', to = ''): RangeChoice => ({
+    preset,
+    from,
+    to,
+  });
+
+  it.each([
+    ['today', day(2026, 11, 24), day(2026, 11, 25), '2026-11-24', '2026-11-24'],
+    ['7d', day(2026, 11, 18), day(2026, 11, 25), '2026-11-18', '2026-11-24'],
+    ['30d', day(2026, 10, 26), day(2026, 11, 25), '2026-10-26', '2026-11-24'],
+    ['90d', day(2026, 8, 27), day(2026, 11, 25), '2026-08-27', '2026-11-24'],
+    ['year', day(2026, 1, 1), day(2026, 11, 25), '2026-01-01', '2026-11-24'],
+    ['12m', day(2025, 11, 25), day(2026, 11, 25), '2025-11-25', '2026-11-24'],
+    ['all', day(2016, 11, 25), day(2026, 11, 25), '2016-11-25', '2026-11-24'],
+  ] as const)('%s', (preset, from, to, fromDay, toDay) => {
+    expect(rangeOf(choice(preset), now)).toEqual({ from, to, fromDay, toDay });
+  });
+
+  it('crosses a month and a year boundary', () => {
+    const jan = new Date(2027, 0, 2, 9);
+    expect(rangeOf(choice('7d'), jan)).toMatchObject({
+      fromDay: '2026-12-27',
+      toDay: '2027-01-02',
+    });
+    expect(rangeOf(choice('year'), jan)).toMatchObject({ fromDay: '2027-01-01' });
+  });
+
+  it('a custom range includes its last day', () => {
+    expect(rangeOf(choice('custom', '2026-11-01', '2026-11-03'), now)).toEqual({
+      from: day(2026, 11, 1),
+      to: day(2026, 11, 4),
+      fromDay: '2026-11-01',
+      toDay: '2026-11-03',
+    });
+    expect(rangeOf(choice('custom', '2026-11-03', '2026-11-03'), now)?.to).toBe(day(2026, 11, 4));
+  });
+
+  it.each([
+    ['', ''],
+    ['2026-11-01', ''],
+    ['2026-11-04', '2026-11-03'],
+    ['2026-02-30', '2026-03-01'],
+    ['yesterday', '2026-03-01'],
+    ['2010-01-01', '2026-03-01'],
+  ])('a custom range %s to %s is not valid', (from, to) => {
+    expect(rangeOf(choice('custom', from, to), now)).toBeNull();
+  });
+
+  it('a custom range of exactly 10 years is valid, one day more is not', () => {
+    expect(rangeOf(choice('custom', '2016-11-25', '2026-11-24'), now)).not.toBeNull();
+    expect(rangeOf(choice('custom', '2016-11-24', '2026-11-24'), now)).toBeNull();
+  });
+
+  it('parses days strictly', () => {
+    expect(parseDay('2026-11-24')?.getDate()).toBe(24);
+    expect(parseDay('2026-13-01')).toBeNull();
+    expect(parseDay('26-11-01')).toBeNull();
+  });
+
+  it('reads the stored choice, with the default for anything else', () => {
+    expect(parseRange(null)).toEqual(DEFAULT_RANGE);
+    expect(parseRange('{')).toEqual(DEFAULT_RANGE);
+    expect(parseRange('null')).toEqual(DEFAULT_RANGE);
+    expect(parseRange('{"preset":"nope"}')).toEqual(DEFAULT_RANGE);
+    expect(parseRange('{"preset":"custom","from":"2026-01-01","to":"2026-02-01"}')).toEqual(
+      choice('custom', '2026-01-01', '2026-02-01'),
+    );
+    expect(parseRange('{"preset":"7d","from":5}')).toEqual(choice('7d'));
+  });
+
+  it('names the export files', () => {
+    expect(csvName('prs', { fromDay: '2026-11-01', toDay: '2026-11-24' })).toBe(
+      'prdash-prs-2026-11-01-to-2026-11-24.csv',
+    );
+    expect(csvName('tickets', { fromDay: 'a', toDay: 'b' })).toBe('prdash-tickets-a-to-b.csv');
+  });
+});
+
+describe('filters, tiles and the summary', () => {
+  const rows = [
+    row({ prId: 'A', roles: ['assigned'], additions: 5, deletions: 5, title: 'alpha' }),
+    row({
+      prId: 'B',
+      roles: ['authored'],
+      additions: 200,
+      deletions: 100,
+      title: 'beta',
+      tickets: [
+        { key: 'INP-1', kind: 'failed', status: 'In Review', retryId: 3 },
+        { key: 'INP-2', kind: 'left', status: null, retryId: null },
+      ],
+    }),
+    row({ prId: 'C', roles: ['assigned', 'authored'], additions: 400, deletions: 1, tickets: [] }),
+    row({ prId: 'D', roles: ['authored'], additions: null, deletions: null, title: 'delta' }),
+    row({ prId: 'E', roles: ['reviewer'], additions: 3, deletions: 2, tickets: [] }),
+  ];
+
+  it('sums up', () => {
+    expect(summary(rows)).toEqual({ total: 5, requested: 1, mine: 4, tickets: 2, failed: 1 });
+    expect(summary([])).toEqual({ total: 0, requested: 0, mine: 0, tickets: 0, failed: 0 });
+  });
+
+  it('filters by size, show and search', () => {
+    const ids = (
+      size: 'all' | 'small' | 'medium' | 'large',
+      show: 'all' | 'mine' | 'review',
+      terms: string[] = [],
+    ) => filterRows(rows, { size, show, terms }).map((r) => r.prId);
+    expect(ids('all', 'all')).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(ids('small', 'all')).toEqual(['A', 'E']);
+    expect(ids('medium', 'all')).toEqual(['B']);
+    expect(ids('large', 'all')).toEqual(['C']);
+    expect(ids('all', 'mine')).toEqual(['A', 'B', 'C', 'D']);
+    expect(ids('all', 'review')).toEqual(['E']);
+    expect(ids('all', 'mine', ['delta'])).toEqual(['D']);
+  });
+
+  it('counts the size tabs under show and search, not under the size', () => {
+    expect(historySizeCounts(rows, { show: 'all', terms: [] })).toEqual({
+      all: 5,
+      small: 2,
+      medium: 1,
+      large: 1,
+    });
+    expect(historySizeCounts(rows, { show: 'review', terms: [] })).toEqual({
+      all: 1,
+      small: 1,
+      medium: 0,
+      large: 0,
+    });
+  });
+
+  it('filters by tile', () => {
+    const ids = (t: Parameters<typeof applyTile>[1]) => applyTile(rows, t).map((r) => r.prId);
+    expect(ids('total')).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(ids('requested')).toEqual(['E']);
+    expect(ids('mine')).toEqual(['A', 'B', 'C', 'D']);
+    expect(ids('tickets')).toEqual(['A', 'B', 'D']);
+    expect(ids('failed')).toEqual(['B']);
+  });
+});
+
+describe('csvCell', () => {
+  it.each([
+    ['plain', 'plain'],
+    ['', ''],
+    ['a,b', '"a,b"'],
+    ['say "hi"', '"say ""hi"""'],
+    ['two\nlines', '"two\nlines"'],
+    ['cr\rhere', '"cr\rhere"'],
+    ['=SUM(A1)', "'=SUM(A1)"],
+    ['+1', "'+1"],
+    ['-1', "'-1"],
+    ['@user', "'@user"],
+    ['\tTab', "'\tTab"],
+    ['\rCR', `"'\rCR"`],
+    ['=a,b', `"'=a,b"`],
+    ['a=b', 'a=b'],
+    ['  =x', '  =x'],
+  ])('%j -> %j', (value, want) => expect(csvCell(value)).toBe(want));
+
+  it('ends every row with CRLF', () => {
+    expect(csv([['a', 'b,c'], ['d']])).toBe('a,"b,c"\r\nd\r\n');
+  });
+});
+
+describe('localIso', () => {
+  it('is ISO 8601 with the offset of the browser, for the same moment', () => {
+    const ms = Date.parse('2026-11-24T10:00:00Z');
+    const text = localIso(ms);
+    expect(text).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+    expect(Date.parse(text)).toBe(ms);
+  });
+});
+
+describe('the PR CSV', () => {
+  it('has the columns, one row per pull request and escapes the cells', () => {
+    const out = prsCsv([
+      row({ title: '=HYPERLINK("x")', author: null, additions: null, deletions: null }),
+      row({
+        prId: 'PR_2',
+        number: 8,
+        title: 'Plain, with comma',
+        roles: ['assigned', 'authored', 'reviewer'],
+        source: 'import',
+        tickets: [
+          { key: 'INP-1', kind: 'left', status: null, retryId: null },
+          { key: 'INP-2', kind: 'left', status: null, retryId: null },
+        ],
+      }),
+    ]);
+    const lines = out.split('\r\n');
+    expect(lines[0]).toBe(
+      'Merged at,Repository,Number,Title,Author,Lines added,Lines removed,Role,Tickets,Source,URL',
+    );
+    expect(lines[1]).toContain(
+      `,acme/web,7,"'=HYPERLINK(""x"")",,,,Opened by me,INP-1,dashboard,https://github.com/acme/web/pull/7`,
+    );
+    expect(lines[2]).toContain(
+      ',acme/web,8,"Plain, with comma",ana,10,2,Assigned + Opened by me + Review requested,INP-1; INP-2,import,',
+    );
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('');
+  });
+
+  it('is only the header for no rows', () => {
+    expect(prsCsv([]).split('\r\n')).toHaveLength(2);
+  });
+});
+
+describe('the tickets CSV', () => {
+  it('has one row per ticket with the status of its latest merge', () => {
+    const early = row({
+      prId: 'A',
+      number: 1,
+      at: Date.parse('2026-11-01T10:00:00Z'),
+      tickets: [{ key: 'INP-1', kind: 'failed', status: 'In Review', retryId: 1 }],
+    });
+    const late = row({
+      prId: 'B',
+      number: 2,
+      repo: 'acme/api',
+      at: Date.parse('2026-11-20T10:00:00Z'),
+      tickets: [
+        { key: 'INP-1', kind: 'moved', status: 'Done', retryId: null },
+        { key: '=BAD-1', kind: 'left', status: null, retryId: null },
+      ],
+    });
+    const lines = ticketsCsv([early, late]).split('\r\n');
+    expect(lines[0]).toBe('Ticket,Status,Outcome,Pull requests,Last merged at');
+    expect(lines).toHaveLength(4);
+    const cells = (l: string | undefined) => (l ?? '').split(',');
+    // Both tickets last merged together; ties go by key.
+    expect(lines[1]).toMatch(/^'=BAD-1,,left,acme\/api#2,/);
+    expect(lines[2]?.startsWith('INP-1,Done,moved,acme/api#2; acme/web#1,')).toBe(true);
+    expect(Date.parse(cells(lines[1])[4] ?? '')).toBe(late.at);
   });
 });

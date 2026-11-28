@@ -248,7 +248,6 @@ export function MergeDialog({
       {
         id: pr.id,
         key: idempotencyKey,
-        pr,
         body: {
           method,
           expectedHeadSha: headSha,

@@ -222,7 +222,13 @@ export function CommandTable() {
                 <OrgBanner snapshot={data} />
                 {history ? (
                   <Suspense fallback={null}>
-                    <HistoryView terms={terms} />
+                    <HistoryView
+                      terms={terms}
+                      show={prefs.show}
+                      onShow={prefs.setShow}
+                      size={prefs.size}
+                      onSize={prefs.setSize}
+                    />
                   </Suspense>
                 ) : (
                   <>

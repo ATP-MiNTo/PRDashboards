@@ -649,6 +649,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The merged pull requests of a date range, newest first
+         * @description Reads stored state only, no GitHub or Jira call. Rows with mergedAt in [from, to), at most 5000 (truncated says there were more). Tickets come with the rows, so a read is two queries. Only the server writes history: a dashboard merge, a merge the poller sees, or the import.
+         */
+        get: operations["getHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The status of the history import
+         * @description The running import, else the last finished one, else idle. Reads stored state only.
+         */
+        get: operations["getHistoryImport"];
+        put?: never;
+        /**
+         * Import the merged pull requests of the past year, once
+         * @description Starts one background job that reads the pull requests assigned to the person or opened by the person that merged since the given day, two searches per calendar month window, and one Jira lookup per 100 ticket keys. It runs between refreshes, never beside one. A second call while it runs starts nothing and returns the running status. Progress is announced by the history-import event on /events. Pull requests already in history are kept as they are.
+         */
+        post: operations["startHistoryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity": {
         parameters: {
             query?: never;
@@ -1249,6 +1293,60 @@ export interface components {
             items: components["schemas"]["ActivityItem"][];
             /** Format: int64 */
             nextCursor: number | null;
+        };
+        HistoryTicket: {
+            key: string;
+            /** @description The Jira status of the ticket after the merge, null when unknown. */
+            status: string | null;
+            /** @description One of moved, left, failed. (Not an enum here, so the generated Go constants keep their names.) */
+            outcome: string;
+            /**
+             * Format: int64
+             * @description The pending retry of a failed move, for POST /api/retries/{id}.
+             */
+            retryId: number | null;
+        };
+        HistoryItem: {
+            prId: string;
+            /** @description nameWithOwner. The web builds the link from it and the number. */
+            repo: string;
+            number: number;
+            title: string;
+            author: string | null;
+            /** Format: date-time */
+            mergedAt: string;
+            additions: number | null;
+            deletions: number | null;
+            /** @description assigned and/or authored. */
+            roles: string[];
+            /** @description Who recorded it, one of dashboard, github, import. */
+            source: string;
+            tickets: components["schemas"]["HistoryTicket"][];
+        };
+        HistoryPage: {
+            items: components["schemas"]["HistoryItem"][];
+            truncated: boolean;
+        };
+        HistoryImportRequest: {
+            /**
+             * Format: date
+             * @description First day to read, YYYY-MM-DD (UTC). Default is today minus 365 days. At most 5 years back and not in the future (422).
+             */
+            since?: string;
+        };
+        HistoryImport: {
+            /** @description One of idle, running, done, failed. */
+            state: string;
+            /** Format: date */
+            since: string | null;
+            windowsDone: number;
+            windowsTotal: number;
+            /** @description Pull requests added, not counting ones history already had. */
+            imported: number;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** @description A problem code (rate_limited, not_connected, upstream_error) when state is failed. */
+            error: string | null;
         };
         Problem: {
             type: string;
@@ -2342,6 +2440,78 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getHistory: {
+        parameters: {
+            query: {
+                /** @description Start of the range, Unix seconds, included. */
+                from: number;
+                /** @description End of the range, Unix seconds, excluded. Must be above from, and at most 10 years after it (422 otherwise). */
+                to: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows of the range. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getHistoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryImport"];
+                };
+            };
+        };
+    };
+    startHistoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HistoryImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The import is running. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryImport"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     getActivity: {

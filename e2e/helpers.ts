@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   expect,
@@ -158,4 +159,20 @@ export async function openSettings(page: Page) {
   const sidebar = page.getByRole("complementary", { name: "Settings" });
   await sidebar.waitFor();
   return sidebar;
+}
+
+// History is kept forever and the first row of a pull request wins, but the fake merges the same
+// pull requests again after every reset. A spec that reads History starts from an empty one. The
+// database is opened beside the running app (WAL mode, so the app is not blocked) and only these
+// tables and the import status are touched.
+export function clearHistory() {
+  const db = new DatabaseSync(join(dataDir, "data.db"));
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec(
+      "DELETE FROM pr_history_tickets; DELETE FROM pr_history; DELETE FROM settings WHERE key = 'history.import';",
+    );
+  } finally {
+    db.close();
+  }
 }

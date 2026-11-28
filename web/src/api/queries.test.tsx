@@ -20,6 +20,11 @@ const api = vi.hoisted(() => ({
   putSettings: vi.fn(),
   revokeAllSessions: vi.fn(),
   deleteGithubToken: vi.fn(),
+  getHistory: vi.fn(),
+  getHistoryImport: vi.fn(),
+  startHistoryImport: vi.fn(),
+  mergePr: vi.fn(),
+  retryTransition: vi.fn(),
 }));
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -31,7 +36,11 @@ import {
   approvalsUpdate,
   keys,
   useApprove,
+  useHistory,
   useMarkReady,
+  useMerge,
+  useRetryTransition,
+  useStartHistoryImport,
   useNotes,
   usePreviewRules,
   useRemoveToken,
@@ -253,5 +262,45 @@ describe('account and settings actions', () => {
       c.setQueryData(keys.syncStatus, { running: true }),
     );
     expect(client.getQueryData(keys.syncStatus)).toEqual({ running: true });
+  });
+});
+
+describe('history hooks', () => {
+  it('reads one range and waits while there is none', async () => {
+    const { wrapper } = setup();
+    api.getHistory.mockResolvedValue({ items: [], truncated: false });
+    const { result, rerender } = renderHook(
+      ({ range }: { range: { from: number; to: number } | null }) => useHistory(range),
+      { wrapper, initialProps: { range: null as { from: number; to: number } | null } },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(api.getHistory).not.toHaveBeenCalled();
+    rerender({ range: { from: 10, to: 20 } });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.getHistory).toHaveBeenCalledWith(10, 20);
+  });
+
+  it('a merge and a retry read the history again, success or not', async () => {
+    const { spy, wrapper } = setup();
+    api.mergePr.mockResolvedValue({ steps: [] });
+    api.retryTransition.mockRejectedValue(new ApiError(409, 'transition_unavailable'));
+    const merge = renderHook(() => useMerge(), { wrapper });
+    await act(() => merge.result.current.mutateAsync({ id: 'PR_1', key: 'k', body: {} as never }));
+    expect(invalidated(spy)).toContain(JSON.stringify(keys.history));
+    spy.mockClear();
+    const retry = renderHook(() => useRetryTransition(), { wrapper });
+    await act(async () => {
+      await retry.result.current.mutateAsync(5).catch(() => {});
+    });
+    expect(invalidated(spy)).toContain(JSON.stringify(keys.history));
+  });
+
+  it('starting the import reads the status again instead of trusting the answer', async () => {
+    const { spy, wrapper } = setup();
+    api.startHistoryImport.mockResolvedValue({ state: 'running', windowsTotal: 12 });
+    const { result } = renderHook(() => useStartHistoryImport(), { wrapper });
+    await act(() => result.current.mutateAsync('2026-01-01'));
+    expect(api.startHistoryImport).toHaveBeenCalledWith('2026-01-01');
+    expect(invalidated(spy)).toEqual([JSON.stringify(keys.historyImport)]);
   });
 });

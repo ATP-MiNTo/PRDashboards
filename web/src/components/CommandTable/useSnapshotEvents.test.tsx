@@ -118,7 +118,10 @@ describe('without Web Locks or BroadcastChannel', () => {
     expect(FakeEventSource.all).toHaveLength(2);
     expect(FakeChannel.all).toHaveLength(0);
     act(() => FakeEventSource.all[0]!.emit('snapshot'));
-    expect(keysOf(a.invalidate)).toEqual([JSON.stringify(keys.snapshot)]);
+    expect(keysOf(a.invalidate)).toEqual([
+      JSON.stringify(keys.snapshot),
+      JSON.stringify(keys.history),
+    ]);
     expect(b.invalidate).not.toHaveBeenCalled();
     act(() => FakeEventSource.all[1]!.emit('sync-status', running));
     expect(b.client.getQueryData(keys.syncStatus)).toEqual(running);
@@ -158,16 +161,25 @@ describe('with Web Locks and BroadcastChannel', () => {
     const stream = FakeEventSource.all[0]!;
     act(() => stream.emit('snapshot', { version: 2 }));
     for (const t of [a, b, c])
-      expect(keysOf(t.invalidate)).toEqual([JSON.stringify(keys.snapshot)]);
+      expect(keysOf(t.invalidate)).toEqual([
+        JSON.stringify(keys.snapshot),
+        JSON.stringify(keys.history),
+      ]);
 
     act(() => stream.emit('activity'));
     for (const t of [a, b, c]) {
       expect(keysOf(t.invalidate)).toEqual([
         JSON.stringify(keys.snapshot),
+        JSON.stringify(keys.history),
         JSON.stringify(keys.activity),
         JSON.stringify(keys.retries),
+        JSON.stringify(keys.history),
       ]);
     }
+
+    const importing = { state: 'running', windowsDone: 1, windowsTotal: 12 };
+    act(() => stream.emit('history-import', importing));
+    for (const t of [a, b, c]) expect(t.client.getQueryData(keys.historyImport)).toEqual(importing);
 
     act(() => stream.emit('sync-status', running));
     for (const t of [a, b, c]) expect(t.client.getQueryData(keys.syncStatus)).toEqual(running);

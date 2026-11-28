@@ -187,3 +187,111 @@ a.ticket:hover {
   color: var(--bad);
   font-size: 0.875rem;
 }
+
+/* The toolbar of the view: the range and the Show switch with the import and export buttons. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rangeBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.eyebrow {
+  color: var(--eyebrow);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.05rem;
+  text-transform: uppercase;
+}
+
+.select {
+  composes: ui-select from global;
+}
+
+.date {
+  composes: ui-input from global;
+}
+
+.showBox {
+  position: relative;
+  width: 9rem;
+}
+
+.action {
+  composes: ui-btn from global;
+}
+
+.emptyText {
+  margin: 0 0 0.75rem;
+}
+
+/* The end of the tile strip: when it scrolls under the header the compact bar shows. */
+.sentinel {
+  height: 1px;
+  margin-top: -1px;
+}
+
+.compactWrap {
+  position: sticky;
+  top: 4.25rem;
+  z-index: 20;
+}
+
+.compact {
+  composes: glass from global;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.25rem 0.75rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .compact {
+    animation: compact-in 0.2s ease-out;
+  }
+}
+
+@keyframes compact-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.compactTile {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.compactTile:hover,
+.compactOn,
+.compactOn:hover {
+  background: oklch(var(--bc) / 0.08);
+}
+
+.compactTitle {
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.compactValue {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
