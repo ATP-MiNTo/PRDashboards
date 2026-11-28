@@ -202,7 +202,7 @@ export interface GroupOptions {
 
 /**
  * Groups the filtered pull requests into rows: stacks stay together, in stack order, and everything
- * else is its own group. Only pull requests the Show mode lists, the search terms match, the size tab lists and a repository
+ * else is its own group. Only pull requests the Show mode lists, the search terms match, the size step lists and a repository
  * that is not switched off (`off`, repository ids) has are kept. The result holds ids only, so a row's data changing leaves it equal.
  */
 export function groupsOf(

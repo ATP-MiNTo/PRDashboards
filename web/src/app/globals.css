@@ -433,6 +433,21 @@ button:not(:disabled):active {
   opacity: 1;
 }
 
+/* A thin vertical divider between groups of controls: stretches to the height of its row, shown from
+   1024px up (below it the groups wrap and a line between them would dangle). */
+.ui-vline {
+  display: none;
+  align-self: stretch;
+  width: 1px;
+  background: oklch(var(--bc) / 0.25);
+}
+
+@media (min-width: 1024px) {
+  .ui-vline {
+    display: block;
+  }
+}
+
 /* Ghost button (btn-ghost): no border or fill until hovered. */
 .ui-ghost {
   display: inline-flex;

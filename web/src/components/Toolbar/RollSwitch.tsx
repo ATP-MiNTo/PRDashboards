@@ -29,6 +29,9 @@ export interface DefaultChoice<T extends string> {
 export const ROLL_DEFAULT_HINT =
   'Click: next choice. Right-click, Shift+click or Shift+Enter: use default or choose';
 
+/** What the tooltip and the accessible name say about a switch that has a reset option. */
+export const ROLL_RESET_HINT = 'Click: next choice. Right-click, Escape or Backspace: reset';
+
 export interface RollSwitchProps<T extends string> {
   /** What the switch controls, for the accessible name and the announcement. */
   name: string;
@@ -45,6 +48,11 @@ export interface RollSwitchProps<T extends string> {
    * state) switches the default on or off. Without it every click turns through all the options.
    */
   defaultChoice?: DefaultChoice<T>;
+  /**
+   * The option a right-click, Escape, Backspace or Delete goes straight back to, from any step. A
+   * click still turns through every option. Not with `defaultChoice`, which has its own right-click.
+   */
+  resetTo?: T;
 }
 
 export const ROLL_MS = 300;
@@ -58,6 +66,7 @@ export function RollSwitch<T extends string>({
   count,
   variant = 'toolbar',
   defaultChoice,
+  resetTo,
 }: RollSwitchProps<T>) {
   const current = options.find((o) => o.id === value) ?? options[0];
   const [from, setFrom] = useState<RollOption<T> | null>(null);
@@ -113,21 +122,36 @@ export function RollSwitch<T extends string>({
     );
   };
 
+  const reset = () => goIfOther(options.find((o) => o.id === resetTo));
+  const hint = dc ? ROLL_DEFAULT_HINT : resetTo === undefined ? undefined : ROLL_RESET_HINT;
+
   return (
     <>
       <button
         type="button"
         className={variant === 'field' ? `${styles.roll} ${styles.rollField}` : styles.roll}
-        aria-label={`${name}, now ${current.label}${count === undefined ? '' : `, ${count}`}. ${dc ? `${ROLL_DEFAULT_HINT}.` : 'Activate to switch.'}`}
-        title={dc ? ROLL_DEFAULT_HINT : undefined}
+        aria-label={`${name}, now ${current.label}${count === undefined ? '' : `, ${count}`}. ${hint ? `${hint}.` : 'Activate to switch.'}`}
+        title={hint}
         onClick={(e) => (dc && e.shiftKey ? toggleDefault() : click())}
         onContextMenu={
-          dc
+          dc || resetTo !== undefined
             ? (e) => {
                 e.preventDefault();
-                toggleDefault();
+                if (dc) toggleDefault();
+                else reset();
               }
             : undefined
+        }
+        onKeyDown={
+          resetTo === undefined
+            ? undefined
+            : (e) => {
+                if (e.key !== 'Escape' && e.key !== 'Backspace' && e.key !== 'Delete') return;
+                // Already there: leave the key to whatever else listens for it.
+                if (current.id === resetTo) return;
+                e.preventDefault();
+                reset();
+              }
         }
       >
         <span className={styles.rollWin} aria-hidden="true">

@@ -3,12 +3,19 @@ import { blockOf, type Group } from './snapshot';
 
 export type SortKey = 'updated' | 'title' | 'repo' | 'size' | 'ready';
 
-export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: 'updated', label: 'Recently updated' },
-  { value: 'title', label: 'Title' },
-  { value: 'repo', label: 'Repository' },
-  { value: 'size', label: 'Size of change' },
-  { value: 'ready', label: 'Ready to merge first' },
+/** One choice of a sort select: the words of the option and, for the hint, what it orders by. */
+export interface SortChoice<K extends string = string> {
+  value: K;
+  label: string;
+  hint: string;
+}
+
+export const SORT_OPTIONS: readonly SortChoice<SortKey>[] = [
+  { value: 'updated', label: 'Recently updated', hint: 'newest change first' },
+  { value: 'title', label: 'Title', hint: 'A to Z' },
+  { value: 'repo', label: 'Repository', hint: 'by repository, then PR number' },
+  { value: 'size', label: 'Size of change', hint: 'most lines changed first' },
+  { value: 'ready', label: 'Ready to merge first', hint: 'ready, then blocked, then draft' },
 ];
 
 export const DEFAULT_SORT: SortKey = 'updated';

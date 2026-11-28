@@ -336,10 +336,10 @@ describe('groupsOf with a size tab', () => {
     });
   const s = snapshot([
     pr('solo-small', 1, { additions: 10, deletions: 5 }),
-    pr('solo-large', 2, { additions: 300, deletions: 200 }),
+    pr('solo-large', 2, { additions: 3000, deletions: 2500 }),
     pr('solo-unknown', 3, { additions: null, deletions: null }),
     member('m1', 4, 1, 50),
-    member('m2', 5, 2, 450),
+    member('m2', 5, 2, 6000),
     member('m3', 6, 3, null),
   ]);
   const ids = (size: SizeBucket) => groupsOf(s, 'all', { size }).map((g) => g.ids);
@@ -349,12 +349,12 @@ describe('groupsOf with a size tab', () => {
   });
 
   it('keeps only the matching members of a stack', () => {
-    expect(ids('small')).toEqual([['solo-small'], ['m1']]);
-    expect(ids('large')).toEqual([['solo-large'], ['m2']]);
-    expect(ids('medium')).toEqual([]);
+    expect(ids('xs')).toEqual([['solo-small'], ['m1']]);
+    expect(ids('l')).toEqual([['solo-large'], ['m2']]);
+    expect(ids('s')).toEqual([]);
   });
 
   it('combines with the tile filter', () => {
-    expect(groupsOf(s, 'stacks', { size: 'large' }).map((g) => g.ids)).toEqual([['m2']]);
+    expect(groupsOf(s, 'stacks', { size: 'l' }).map((g) => g.ids)).toEqual([['m2']]);
   });
 });

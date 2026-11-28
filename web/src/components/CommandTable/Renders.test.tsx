@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SnapshotPr } from '@/api/client';
 import { keys } from '@/api/queries';
@@ -185,7 +185,7 @@ describe('the clock of the Stale filter', () => {
     );
     await screen.findByText('Alpha login');
     const stale = () =>
-      screen.getByRole('group', { name: 'Summary' }).querySelector('button:nth-child(6)')!
+      within(screen.getByRole('group', { name: 'Summary' })).getByRole('button', { name: /^Stale/ })
         .textContent;
     expect(STALE_TICK_MS).toBe(3_600_000);
     expect(stale()).toBe('Stale0');

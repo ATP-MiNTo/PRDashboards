@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryItem } from '@/api/client';
+import type { SizeBucket } from './size';
 import {
   DEFAULT_RANGE,
   applyTile,
@@ -13,6 +14,10 @@ import {
   jiraTicketUrl,
   localIso,
   matchesHistory,
+  rangeButtonLabel,
+  shortDay,
+  sortRows,
+  HISTORY_SORT_OPTIONS,
   mergedWhen,
   parseDay,
   parseRange,
@@ -227,7 +232,7 @@ describe('filters, tiles and the summary', () => {
         { key: 'INP-2', kind: 'left', status: null, retryId: null },
       ],
     }),
-    row({ prId: 'C', roles: ['assigned', 'authored'], additions: 400, deletions: 1, tickets: [] }),
+    row({ prId: 'C', roles: ['assigned', 'authored'], additions: 5000, deletions: 1, tickets: [] }),
     row({ prId: 'D', roles: ['authored'], additions: null, deletions: null, title: 'delta' }),
     row({ prId: 'E', roles: ['reviewer'], additions: 3, deletions: 2, tickets: [] }),
   ];
@@ -238,32 +243,32 @@ describe('filters, tiles and the summary', () => {
   });
 
   it('filters by size, show and search', () => {
-    const ids = (
-      size: 'all' | 'small' | 'medium' | 'large',
-      show: 'all' | 'mine' | 'review',
-      terms: string[] = [],
-    ) => filterRows(rows, { size, show, terms }).map((r) => r.prId);
+    const ids = (size: SizeBucket, show: 'all' | 'mine' | 'review', terms: string[] = []) =>
+      filterRows(rows, { size, show, terms }).map((r) => r.prId);
     expect(ids('all', 'all')).toEqual(['A', 'B', 'C', 'D', 'E']);
-    expect(ids('small', 'all')).toEqual(['A', 'E']);
-    expect(ids('medium', 'all')).toEqual(['B']);
-    expect(ids('large', 'all')).toEqual(['C']);
+    expect(ids('xs', 'all')).toEqual(['A', 'E']);
+    expect(ids('s', 'all')).toEqual(['B']);
+    expect(ids('m', 'all')).toEqual([]);
+    expect(ids('l', 'all')).toEqual(['C']);
     expect(ids('all', 'mine')).toEqual(['A', 'B', 'C', 'D']);
     expect(ids('all', 'review')).toEqual(['E']);
     expect(ids('all', 'mine', ['delta'])).toEqual(['D']);
   });
 
-  it('counts the size tabs under show and search, not under the size', () => {
+  it('counts the size steps under show and search, not under the size', () => {
     expect(historySizeCounts(rows, { show: 'all', terms: [] })).toEqual({
       all: 5,
-      small: 2,
-      medium: 1,
-      large: 1,
+      xs: 2,
+      s: 1,
+      m: 0,
+      l: 1,
     });
     expect(historySizeCounts(rows, { show: 'review', terms: [] })).toEqual({
       all: 1,
-      small: 1,
-      medium: 0,
-      large: 0,
+      xs: 1,
+      s: 0,
+      m: 0,
+      l: 0,
     });
   });
 
@@ -382,5 +387,98 @@ describe('the tickets CSV', () => {
     expect(lines[1]).toMatch(/^'=BAD-1,,left,acme\/api#2,/);
     expect(lines[2]?.startsWith('INP-1,Done,moved,acme/api#2; acme/web#1,')).toBe(true);
     expect(Date.parse(cells(lines[1])[4] ?? '')).toBe(late.at);
+  });
+});
+
+describe('sortRows', () => {
+  const at = (iso: string) => Date.parse(iso);
+  const rows = [
+    row({
+      prId: 'A',
+      title: 'beta',
+      repo: 'acme/web',
+      number: 9,
+      at: at('2026-11-20T10:00:00Z'),
+      additions: 5,
+      deletions: 5,
+    }),
+    row({
+      prId: 'B',
+      title: 'Alpha',
+      repo: 'acme/api',
+      number: 3,
+      at: at('2026-11-24T10:00:00Z'),
+      additions: 900,
+      deletions: 100,
+    }),
+    row({
+      prId: 'C',
+      title: 'gamma',
+      repo: 'acme/web',
+      number: 2,
+      at: at('2026-11-22T10:00:00Z'),
+      additions: null,
+      deletions: null,
+    }),
+    row({
+      prId: 'D',
+      title: 'delta',
+      repo: 'acme/api',
+      number: 1,
+      at: at('2026-11-22T10:00:00Z'),
+      additions: 50,
+      deletions: 0,
+    }),
+  ];
+  const ids = (key: Parameters<typeof sortRows>[1], reversed = false) =>
+    sortRows(rows, key, reversed).map((r) => r.prId);
+
+  it('lists Recently merged first, newest first, ties in the incoming order', () => {
+    expect(HISTORY_SORT_OPTIONS.map((o) => o.label)).toEqual([
+      'Recently merged',
+      'Title',
+      'Repository',
+      'Size of change',
+    ]);
+    expect(ids('merged')).toEqual(['B', 'C', 'D', 'A']);
+  });
+
+  it('sorts by title without regard to case', () => {
+    expect(ids('title')).toEqual(['B', 'A', 'D', 'C']);
+  });
+
+  it('sorts by repository, then number', () => {
+    expect(ids('repo')).toEqual(['D', 'B', 'C', 'A']);
+  });
+
+  it('sorts by lines changed, biggest first, an unknown size as none', () => {
+    expect(ids('size')).toEqual(['B', 'D', 'A', 'C']);
+  });
+
+  it('flips the direction and keeps ties in the incoming order', () => {
+    expect(ids('merged', true)).toEqual(['A', 'C', 'D', 'B']);
+    expect(ids('title', true)).toEqual(['C', 'D', 'A', 'B']);
+  });
+
+  it('does not change its input', () => {
+    const copy = [...rows];
+    sortRows(rows, 'title', true);
+    expect(rows).toEqual(copy);
+  });
+});
+
+describe('range labels', () => {
+  it('names a preset and a custom range', () => {
+    expect(rangeButtonLabel({ preset: '30d', from: '', to: '' })).toBe('30 days');
+    expect(rangeButtonLabel({ preset: '12m', from: '', to: '' })).toBe('Last 12 months');
+    expect(rangeButtonLabel({ preset: 'custom', from: '2026-11-01', to: '2026-11-28' })).toBe(
+      '1 Nov 2026 \u2013 28 Nov 2026',
+    );
+    expect(rangeButtonLabel({ preset: 'custom', from: '', to: '' })).toBe('Custom');
+  });
+
+  it('writes a day short', () => {
+    expect(shortDay('2026-01-05')).toBe('5 Jan 2026');
+    expect(shortDay('nope')).toBe('nope');
   });
 });

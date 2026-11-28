@@ -8,7 +8,7 @@ Three small shared components that the cards' controls are built from, taken fro
 a centred dialog (the merge dialog and the request-changes dialog), a popup menu opened by a button
 (the Action menu, the "My tickets" menu, the method and the ticket status dropdowns of the merge
 dialog) and a tooltip (the blocked Merge, the Mark ready button, the review badge). The PRD and spec do
-not describe them; they are part of the v2 UI migration. The older [Dropdown](../../web/src/components/Dropdown/Dropdown.tsx) (a combobox) stays for the settings.
+not describe them; they are part of the v2 UI migration. `TipButton` is the tooltip for a button that needs an explanation (the summary tiles), and the range picker of the History view is a popover on the same `usePopover`. The older [Dropdown](../../web/src/components/Dropdown/Dropdown.tsx) (a combobox) stays for the settings.
 
 ## Data model
 
@@ -19,7 +19,9 @@ None. No server data and no browser storage; all state is component state.
 - [web/src/components/Modal/Modal.tsx](../../web/src/components/Modal/Modal.tsx) and [Modal.module.css](../../web/src/components/Modal/Modal.module.css): `Modal` (`labelledBy`, `onClose`, `dismissible`), the classes `title`, `subtitle`, `actions`, `hint` and `cancel` that the dialogs' contents use. [Dialogs.module.css](../../web/src/components/CommandTable/Dialogs.module.css) has what goes inside.
 - [web/src/components/PopMenu/PopMenu.tsx](../../web/src/components/PopMenu/PopMenu.tsx) and [PopMenu.module.css](../../web/src/components/PopMenu/PopMenu.module.css): `PopMenu`, `MenuTitle`, `MenuNote`, `MenuItem`.
 - [web/src/components/Tip/Tip.tsx](../../web/src/components/Tip/Tip.tsx) and [Tip.module.css](../../web/src/components/Tip/Tip.module.css): `Tip`.
-- [web/src/components/Dropdown/usePopover.ts](../../web/src/components/Dropdown/usePopover.ts): places a fixed popover next to its anchor (`side` below, above or auto, `align` start or end, `gap`, `matchWidth`), keeps it inside the viewport sideways, follows scroll and resize, and closes it only when the anchor leaves the viewport. The Dropdown, the CI popover and `PopMenu` use it.
+- [web/src/components/Tip/TipButton.tsx](../../web/src/components/Tip/TipButton.tsx): `TipButton`, a button with a short note (the explanation of the summary tiles). The note is its accessible description through `aria-describedby` to a visually hidden sibling; the dark bubble is portalled to the body, placed by `usePopover` (below, or above when there is no room), shown on hover and on keyboard focus (`:focus-visible`) and closed by Escape or when the pointer or the focus leaves. Only the button that has the pointer or the focus renders a bubble.
+- [web/src/components/History/RangePicker.tsx](../../web/src/components/History/RangePicker.tsx): the Range button and its popover (a `role="dialog"` with the ready-made ranges and a month calendar), portalled and placed by `usePopover`; it closes on Escape (focus back to the button), on a press outside and on Tab out of its last control ([history.md](history.md)).
+- [web/src/components/Dropdown/usePopover.ts](../../web/src/components/Dropdown/usePopover.ts): places a fixed popover next to its anchor (`side` below, above or auto, `align` start or end, `gap`, `matchWidth`), keeps it inside the viewport sideways, follows scroll and resize, and closes it only when the anchor leaves the viewport. The Dropdown, the CI popover, `PopMenu`, `TipButton` and the range picker use it.
 - [web/src/lib/focus.ts](../../web/src/lib/focus.ts): `FOCUSABLE`, the selector the focus trap uses. [web/src/components/Modal/ModalHead.tsx](../../web/src/components/Modal/ModalHead.tsx): the top of the design's dialogs, the blue Close (or Done) button pinned to the corner while the content scrolls, then the title with its optional "i" note; the rules, repository and Accounts dialogs use it.
 
 ## Key flows
@@ -48,5 +50,6 @@ None.
 - [Modal.test.tsx](../../web/src/components/Modal/Modal.test.tsx): role and focus, Escape and the scrim, `dismissible`, the Tab trap, focus return, `wide`.
 - [InfoTip.test.tsx](../../web/src/components/InfoTip/InfoTip.test.tsx): the description, hover and focus, Escape.
 - [PopMenu.test.tsx](../../web/src/components/PopMenu/PopMenu.test.tsx): open, select, disabled items, arrow keys, Escape, outside press, Tab, toggle, disabled trigger, hover open and close, a click that pins it.
+- [TipButton.test.tsx](../../web/src/components/Tip/TipButton.test.tsx): the hidden description, hover, keyboard focus, Escape, the click. [RangePicker.test.tsx](../../web/src/components/History/RangePicker.test.tsx): see [history.md](history.md).
 - [Tip.test.tsx](../../web/src/components/Tip/Tip.test.tsx) (`data-tip`, the placement near each edge and on the left, no `opacity` in the hidden rule, `display: none`), the list page at 390px in [e2e/sidebar.spec.ts](../../e2e/sidebar.spec.ts), [usePopover.test.tsx](../../web/src/components/Dropdown/usePopover.test.tsx) (the placements, the shift and the horizontal clamp), [Dropdown.test.tsx](../../web/src/components/Dropdown/Dropdown.test.tsx).
 - The components in use are covered by the tests listed in [command-table.md](command-table.md).

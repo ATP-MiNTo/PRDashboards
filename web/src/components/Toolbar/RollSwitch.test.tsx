@@ -227,3 +227,64 @@ describe('RollSwitch with a default', () => {
     expect(onChange).toHaveBeenLastCalledWith('b');
   });
 });
+
+describe('RollSwitch with a reset option', () => {
+  function Reset({ onChange }: { onChange?: (v: string) => void }) {
+    const [v, setV] = useState<'a' | 'b' | 'c'>('a');
+    return (
+      <RollSwitch
+        name="Size"
+        options={OPTIONS}
+        value={v}
+        resetTo="a"
+        onChange={(n) => {
+          setV(n);
+          onChange?.(n);
+        }}
+      />
+    );
+  }
+  const button = () => screen.getByRole('button');
+
+  it('still turns through every option with a click, and says how to reset', () => {
+    render(<Reset />);
+    expect(button()).toHaveAccessibleName(/^Size, now Alpha\. Click: next choice\. Right-click/);
+    for (const label of ['Beta', 'Gamma', 'Alpha']) {
+      fireEvent.click(button());
+      expect(button()).toHaveAccessibleName(new RegExp(`^Size, now ${label}`));
+    }
+  });
+
+  it('goes back from any step with a right-click, and stops the browser menu', () => {
+    const onChange = vi.fn();
+    render(<Reset onChange={onChange} />);
+    fireEvent.click(button());
+    fireEvent.click(button());
+    expect(fireEvent.contextMenu(button())).toBe(false);
+    expect(onChange).toHaveBeenLastCalledWith('a');
+  });
+
+  it.each(['Escape', 'Backspace', 'Delete'])('goes back with %s', (key) => {
+    const onChange = vi.fn();
+    render(<Reset onChange={onChange} />);
+    fireEvent.click(button());
+    fireEvent.keyDown(button(), { key });
+    expect(onChange).toHaveBeenLastCalledWith('a');
+    expect(button()).toHaveAccessibleName(/^Size, now Alpha/);
+  });
+
+  it('leaves Escape alone when it is already there, and other keys always', () => {
+    const onChange = vi.fn();
+    render(<Reset onChange={onChange} />);
+    const notPrevented = fireEvent.keyDown(button(), { key: 'Escape' });
+    expect(notPrevented).toBe(true);
+    fireEvent.click(button());
+    fireEvent.keyDown(button(), { key: 'a' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take over the right-click of a switch without a reset', () => {
+    render(<Harness />);
+    expect(fireEvent.contextMenu(button())).toBe(true);
+  });
+});
