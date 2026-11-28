@@ -62,7 +62,7 @@ describe('sidebar on a wide screen', () => {
     render(<Harness />);
     expect(burger()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('complementary', { name: 'Settings' })).toBeInTheDocument();
-    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-scrim')).toBeNull();
     expect(screen.getByRole('button', { name: 'Inside' })).toBeInTheDocument();
   });
@@ -120,11 +120,63 @@ describe('sidebar on a wide screen', () => {
       expect(burger()).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('waits while focus is inside the sidebar', () => {
+    it('waits while the focus is inside the sidebar, and counts again once it leaves', () => {
       render(<Harness />);
-      screen.getByRole('button', { name: 'Inside' }).focus();
+      const inside = screen.getByRole('button', { name: 'Inside' });
+      inside.focus();
       advance(120_000);
       expect(burger()).toHaveAttribute('aria-expanded', 'true');
+      // Focus moves out with the keyboard: it counts again.
+      screen.getByRole('button', { name: 'Outside' }).focus();
+      advance(AUTO_COLLAPSE_MS);
+      expect(burger()).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('does not fold while a button the pointer clicked in the sidebar still has the focus', () => {
+      render(<Harness />);
+      const inside = screen.getByRole('button', { name: 'Inside' });
+      fireEvent.mouseMove(inside);
+      fireEvent.pointerDown(inside);
+      inside.focus();
+      // The pointer leaves; the clicked button keeps the focus, and that keeps the sidebar open.
+      fireEvent.mouseMove(screen.getByRole('button', { name: 'Outside' }));
+      expect(inside).toHaveFocus();
+      advance(10 * AUTO_COLLAPSE_MS);
+      expect(burger()).toHaveAttribute('aria-expanded', 'true');
+      // Once the focus leaves, it folds after the delay.
+      inside.blur();
+      advance(AUTO_COLLAPSE_MS - 1);
+      expect(burger()).toHaveAttribute('aria-expanded', 'true');
+      advance(1);
+      expect(burger()).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('does not fold on pointer movement while a key press left the focus in the sidebar', () => {
+      render(<Harness />);
+      const inside = screen.getByRole('button', { name: 'Inside' });
+      fireEvent.keyDown(inside, { key: 'Escape' });
+      inside.focus();
+      fireEvent.mouseMove(screen.getByRole('button', { name: 'Outside' }));
+      advance(10 * AUTO_COLLAPSE_MS);
+      expect(burger()).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('stays open while a dialog is open, and folds 30 seconds after it closed and the focus left', () => {
+      render(<Harness />);
+      const inside = screen.getByRole('button', { name: 'Inside' });
+      fireEvent.pointerDown(inside);
+      inside.focus();
+      fireEvent.mouseMove(screen.getByRole('button', { name: 'Outside' }));
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.append(dialog);
+      advance(5 * AUTO_COLLAPSE_MS);
+      expect(burger()).toHaveAttribute('aria-expanded', 'true');
+      dialog.remove();
+      inside.blur();
+      advance(AUTO_COLLAPSE_MS);
+      expect(burger()).toHaveAttribute('aria-expanded', 'false');
     });
 
     it('waits while any dialog is open over the page', () => {

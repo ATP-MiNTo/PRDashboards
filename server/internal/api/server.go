@@ -27,6 +27,7 @@ type Poller interface {
 	Relink(ctx context.Context) error
 	Reevaluate(ctx context.Context) error
 	Preview(ctx context.Context, r rules.Rule) (poller.RulePreview, error)
+	PreviewAll(ctx context.Context, rs []rules.Rule) ([]poller.RulePreview, error)
 	Baseline(ctx context.Context, rs []rules.Rule) ([]store.Firing, error)
 	Reschedule()
 	ProjectKeys() []string
@@ -37,6 +38,11 @@ type Jira interface {
 	Assigned(ctx context.Context, site string, ttl time.Duration) ([]jira.Issue, error)
 	Transitions(ctx context.Context, site, key string) ([]jira.Transition, error)
 	Statuses(ctx context.Context, site string) ([]string, error)
+}
+
+// Accounts is what the handlers need from the connected accounts: the selected Jira site.
+type Accounts interface {
+	JiraSite(ctx context.Context) (jira.Site, error)
 }
 
 // Config holds what the handler needs.
@@ -51,7 +57,7 @@ type Config struct {
 	Merger   Merger
 	Reviewer Reviewer
 	Jira     Jira
-	Accounts poller.Accounts
+	Accounts Accounts
 	// Events serves GET /events, the server-sent events stream.
 	Events http.Handler
 	// Web is the exported UI. It may be empty when the UI has not been built.
@@ -123,6 +129,7 @@ var _ gen.StrictServerInterface = (*handlers)(nil)
 
 func (h *handlers) CreateSession(ctx context.Context, req gen.CreateSessionRequestObject) (gen.CreateSessionResponseObject, error) {
 	if req.Body == nil || !h.cfg.Launcher.Consume(req.Body.LaunchToken) {
+		mw.ChargeLaunchFailure(ctx)
 		return gen.CreateSession401ApplicationProblemPlusJSONResponse{
 			InvalidLaunchTokenApplicationProblemPlusJSONResponse: gen.InvalidLaunchTokenApplicationProblemPlusJSONResponse{
 				Type:   "/problems/invalid_launch_token",

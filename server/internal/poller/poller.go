@@ -4,6 +4,7 @@ package poller
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/api/gen"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/auth"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/backoff"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/events"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
@@ -19,6 +21,7 @@ import (
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/linking"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/merge"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/store"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/tokenpick"
 )
 
 // Store is the part of the database the poller uses.
@@ -34,7 +37,7 @@ type Store interface {
 	UserLinks(ctx context.Context) (map[string]store.UserLinks, error)
 }
 
-// GitHub is the search client.
+// GitHub is the search client. The token is the value of one credential.
 type GitHub interface {
 	SearchOpen(ctx context.Context, token string) (github.SearchResult, error)
 	SearchMerged(ctx context.Context, token string, since time.Time) (github.MergedResult, error)
@@ -48,11 +51,17 @@ type Jira interface {
 	Transition(ctx context.Context, site, key, id string, fields map[string]any) error
 }
 
-// Accounts says who the poller talks as. GitHubToken returns an error that wraps
-// auth.ErrNotConnected when GitHub is not connected. JiraSite returns one that wraps
+// Accounts says who the poller talks as. GitHubTokens lists the connected GitHub credentials,
+// primary first, without the token values (nothing is sent to GitHub); no credentials is an empty
+// list or an error that wraps auth.ErrNotConnected. GitHubToken returns one credential with a
+// token that is valid now (refreshed when due), or an error that wraps auth.ErrNeedsReconnect when
+// that credential needs a sign-in again; the error leaves the other credentials alone.
+// GitHubRejected records that GitHub rejected a credential. JiraSite returns an error that wraps
 // auth.ErrNotConnected, auth.ErrNeedsReconnect or ErrNoSite.
 type Accounts interface {
-	GitHubToken(ctx context.Context) (string, error)
+	GitHubTokens(ctx context.Context) ([]auth.GitHubCredential, error)
+	GitHubToken(ctx context.Context, id string) (auth.GitHubCredential, error)
+	GitHubRejected(ctx context.Context, id string)
 	JiraSite(ctx context.Context) (jira.Site, error)
 }
 
@@ -74,10 +83,12 @@ type Config struct {
 	After     func(d time.Duration) <-chan time.Time
 }
 
-// Published is the snapshot as served: the structure and its JSON, encoded once.
+// Published is the snapshot as served: the structure, its JSON encoded once and the same JSON
+// compressed once, for the clients that accept gzip. Gzip is empty when it was not computed.
 type Published struct {
 	Snapshot gen.Snapshot
 	JSON     []byte
+	Gzip     []byte
 }
 
 // ETag is the quoted version.
@@ -85,6 +96,9 @@ func (p *Published) ETag() string { return `"` + strconv.FormatInt(p.Snapshot.Ve
 
 type request struct {
 	github, jira, relink bool
+	// action marks a refresh that follows a merge or a review. Its Jira lookup is limited to keys.
+	action bool
+	keys   []string
 }
 
 type flight struct {
@@ -93,7 +107,9 @@ type flight struct {
 }
 
 type ghData struct {
-	prs      []github.PR
+	prs []github.PR
+	// tokens maps a repository id to the credential its pull requests were read with.
+	tokens   map[string]tokenpick.Token
 	blocked  []github.OrgBlocked
 	warnings []gen.Warning
 	loaded   bool
@@ -120,11 +136,20 @@ type Poller struct {
 	flights sync.WaitGroup
 	fl      *flight
 	version int64
-	gh      ghData
-	ls      []linked
-	jira    jiraData
-	ghSrc   gen.SourceStatus
-	rl      github.RateLimit
+	// sum is the fingerprint of the current snapshot, and sumOK says it was computed.
+	sum   [sha256.Size]byte
+	sumOK bool
+	// lastPrune is when old rows were last pruned, zero before the first prune.
+	lastPrune time.Time
+	runs      int64
+	extra     []string
+	gh        ghData
+	ls        []linked
+	jira      jiraData
+	ghSrc     gen.SourceStatus
+	// rl is the budget with the least remaining over the credentials, which the interval and the
+	// backoff follow. rlShown is the one with the highest share used, which the snapshot shows.
+	rl, rlShown github.RateLimit
 
 	lastGH, lastJira       time.Time
 	nextGH, nextJira       time.Time
@@ -183,10 +208,14 @@ func (p *Poller) Linked(id string) (merge.Linked, bool) {
 	for i, t := range pr.Tickets {
 		keys[i] = t.Key
 	}
-	return merge.Linked{
+	l := merge.Linked{
 		RepoID: pr.Repo.Id, NameWithOwner: pr.Repo.NameWithOwner, Number: pr.Number, Tickets: keys,
 		ApprovalsRequired: pr.Approvals.Need,
-	}, true
+	}
+	if pr.Repo.TokenId != nil {
+		l.TokenID = *pr.Repo.TokenId
+	}
+	return l, true
 }
 
 // Refs lists the branches of the open pull requests of one repository in the current snapshot.
@@ -227,12 +256,20 @@ func (p *Poller) Load(ctx context.Context) error {
 	if raw, err = encode(snap); err != nil {
 		return err
 	}
+	// The blob was written before the fields above were filled, so the compressed copy is made from
+	// the JSON that is served, and the two always agree.
+	gz, err := compress(raw)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.version = stored.Version
+	p.sum, p.sumOK = fingerprint(snap), true
 	p.ghSrc, p.jira.state = snap.Sources.Github, snap.Sources.Jira.State
 	// The budget of the last refresh before the restart (absent in older snapshots) is kept, so a
 	// build before the first refresh still shows it and the interval still honours a low budget.
 	p.rl = rateLimitOf(p.ghSrc.RateLimit)
+	p.rlShown = p.rl
 	p.ghSrc.RateLimit = nil
 	if t := snap.Sources.Jira.SyncedAt; t != nil {
 		p.jira.syncedAt = *t
@@ -241,12 +278,12 @@ func (p *Poller) Load(ctx context.Context) error {
 		p.lastGH = *t
 	}
 	p.mu.Unlock()
-	p.cur.Store(&Published{Snapshot: snap, JSON: raw})
+	p.cur.Store(&Published{Snapshot: snap, JSON: raw, Gzip: gz})
 	return nil
 }
 
 // approvalsNeeded reads the stored approvals setting of every repo once and returns a lookup that
-// gives 1 for a repo it does not know. A failed read is not an error here: the snapshot only gets
+// gives 0 (nothing required) for a repo it does not know. A failed read is not an error here: the snapshot only gets
 // the default until the next refresh.
 func (p *Poller) approvalsNeeded(ctx context.Context) func(repoID string) int {
 	need := map[string]int{}
@@ -268,7 +305,8 @@ func (p *Poller) Status() gen.SyncStatus {
 }
 
 func (p *Poller) statusLocked() gen.SyncStatus {
-	st := gen.SyncStatus{Running: p.fl != nil}
+	runs, version := p.runs, p.version
+	st := gen.SyncStatus{Running: p.fl != nil, Refreshes: &runs, SnapshotVersion: &version, RateLimit: rateLimitUsage(p.rl)}
 	set := func(dst **time.Time, t time.Time) {
 		if !t.IsZero() {
 			v := t
@@ -300,6 +338,18 @@ func (p *Poller) Sync(ctx context.Context) error {
 // Trigger starts a full refresh without waiting, or joins the running one, and returns the status.
 func (p *Poller) Trigger() gen.SyncStatus {
 	p.start(request{github: true, jira: true})
+	return p.Status()
+}
+
+// TriggerAfterAction starts the refresh that follows a merge or a review, or joins the running one,
+// and returns the status. Unlike Trigger it is not the person asking for a sync: GitHub is asked
+// only when it is not in backoff, and Jira only for the given ticket keys that the snapshot shows
+// (the tickets the action moved), never for the whole list. With no keys Jira is not asked.
+func (p *Poller) TriggerAfterAction(keys []string) gen.SyncStatus {
+	p.mu.Lock()
+	ghOK := !p.cfg.Clock().Before(p.ghBackoff)
+	p.mu.Unlock()
+	p.start(request{github: ghOK, action: true, keys: keys})
 	return p.Status()
 }
 
@@ -337,6 +387,7 @@ func (p *Poller) start(req request) *flight {
 	}
 	if p.fl != nil {
 		f := p.fl
+		p.extra = append(p.extra, req.keys...)
 		p.mu.Unlock()
 		return f
 	}
@@ -354,6 +405,7 @@ func (p *Poller) start(req request) *flight {
 		}
 		p.mu.Lock()
 		p.fl = nil
+		p.runs++
 		p.mu.Unlock()
 		p.publishStatus()
 		close(f.done)

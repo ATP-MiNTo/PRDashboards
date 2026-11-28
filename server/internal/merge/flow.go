@@ -35,8 +35,9 @@ type Config struct {
 	Store    Store
 	Snapshot Snapshot
 	Accounts Accounts
-	// Refresh starts a refresh without waiting for it.
-	Refresh   func()
+	// Refresh starts a refresh without waiting for it. It is given the ticket keys the action moved
+	// in Jira, which the refresh looks up again; none when no ticket moved.
+	Refresh   func(movedTickets []string)
 	Publisher Publisher
 	Log       *slog.Logger
 	Clock     func() time.Time
@@ -65,7 +66,7 @@ func New(cfg Config) *Service {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	if cfg.Refresh == nil {
-		cfg.Refresh = func() {}
+		cfg.Refresh = func([]string) {}
 	}
 	return &Service{cfg: cfg, flights: map[string]*flight{}}
 }
@@ -112,7 +113,7 @@ func (s *Service) once(ctx context.Context, req Request) (Result, error) {
 	res, err := s.run(ctx, req)
 	var refused *Error
 	if errors.As(err, &refused) && refused.Fresh != nil {
-		s.cfg.Refresh()
+		s.cfg.Refresh(nil)
 	}
 	return res, err
 }
@@ -132,13 +133,15 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 			return Result{}, &Error{Code: CodeTicketNotLinked, Detail: t.Key + " is not linked to this pull request"}
 		}
 	}
-	token, err := s.cfg.Accounts.GitHubToken(ctx)
+	// The pull request is read and written with the token of its repository, as the snapshot chose.
+	cred, err := s.cfg.Accounts.GitHubToken(ctx, view.TokenID)
 	if err != nil {
 		if notConnected(err) {
 			return Result{}, &Error{Code: CodeNotConnected, Detail: "GitHub is not connected"}
 		}
 		return Result{}, err
 	}
+	token := cred.Token
 	pr, err := s.cfg.GitHub.PullRequest(ctx, token, req.PRID)
 	switch {
 	case errors.Is(err, github.ErrPRNotFound):
@@ -162,6 +165,8 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 
 	var failed *github.MergeFailedError
 	merged, err := s.cfg.GitHub.Merge(ctx, token, pr.Repo.NameWithOwner, pr.Number, string(req.Method), req.ExpectedHeadSHA)
+	// A refused write names the repository, so a token of another owner is told as such.
+	err = github.WithToken(github.WithRepo(err, pr.Repo.NameWithOwner, "merge in"), cred.Name)
 	switch {
 	case errors.Is(err, github.ErrHeadMoved):
 		return Result{}, &Error{Code: CodeHeadMoved, Detail: "the branch changed while the merge was prepared", Fresh: FreshOf(pr)}
@@ -192,7 +197,7 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 		Summary: "Merged " + name + " with " + req.Method.Label(),
 	}}
 	if req.DeleteBranch {
-		step, act := s.deleteBranch(ctx, token, pr, s.cfg.Snapshot.Refs(pr.Repo.ID))
+		step, act := s.deleteBranch(ctx, cred, pr, s.cfg.Snapshot.Refs(pr.Repo.ID))
 		res.Steps = append(res.Steps, step)
 		if act != nil {
 			acts = append(acts, *act)
@@ -228,7 +233,7 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 	if s.cfg.Publisher != nil {
 		_ = s.cfg.Publisher.Publish(events.Activity, map[string]string{"pr": req.PRID})
 	}
-	s.cfg.Refresh()
+	s.cfg.Refresh(keys)
 	return res, nil
 }
 
@@ -260,7 +265,7 @@ func (s *Service) queued(ctx context.Context, req Request, pr github.PR) Result 
 	if s.cfg.Publisher != nil {
 		_ = s.cfg.Publisher.Publish(events.Activity, map[string]string{"pr": req.PRID})
 	}
-	s.cfg.Refresh()
+	s.cfg.Refresh(nil)
 	return res
 }
 
@@ -402,7 +407,7 @@ func parallel[T any](n int, fn func(i int) T) []T {
 
 // deleteBranch is step 5: the head branch goes only when it lives in the base repository and no
 // other open pull request uses it as its base. A failure is reported and not retried.
-func (s *Service) deleteBranch(ctx context.Context, token string, pr github.PR, refs []Ref) (Step, *store.ActivityRow) {
+func (s *Service) deleteBranch(ctx context.Context, cred auth.GitHubCredential, pr github.PR, refs []Ref) (Step, *store.ActivityRow) {
 	step := Step{Kind: StepDeleteBranch, State: StateSkipped}
 	if pr.CrossRepo {
 		step.Message = "Branch kept: it lives in a fork"
@@ -415,11 +420,11 @@ func (s *Service) deleteBranch(ctx context.Context, token string, pr github.PR, 
 		}
 	}
 	act := store.ActivityRow{Kind: "branch_delete", PRID: pr.ID, TriggeredBy: "manual"}
-	if err := s.cfg.GitHub.DeleteBranch(ctx, token, pr.Repo.NameWithOwner, pr.HeadRef); err != nil {
+	if err := s.cfg.GitHub.DeleteBranch(ctx, cred.Token, pr.Repo.NameWithOwner, pr.HeadRef); err != nil {
 		s.cfg.Log.WarnContext(ctx, "delete branch", "pr", pr.ID, "err", err)
 		step.State, step.Message = StateFailed, "The branch could not be deleted"
 		var perm *github.PermissionError
-		if errors.As(err, &perm) {
+		if errors.As(github.WithToken(github.WithRepo(err, pr.Repo.NameWithOwner, "delete branches in"), cred.Name), &perm) {
 			// The merge stays; only the person can fix the token, so say how.
 			step.Message += ". " + perm.Detail()
 		}
@@ -546,6 +551,6 @@ func (s *Service) Retry(ctx context.Context, id int64) (Step, error) {
 	if s.cfg.Publisher != nil {
 		_ = s.cfg.Publisher.Publish(events.Activity, map[string]string{"pr": row.PRID})
 	}
-	s.cfg.Refresh()
+	s.cfg.Refresh([]string{row.TicketKey})
 	return o.step, nil
 }

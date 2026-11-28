@@ -1,12 +1,16 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/store"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/testutil"
 )
 
 func rule(id, trigger string) store.SyncRule {
@@ -70,7 +74,7 @@ func TestPutRulesResetsAndBaselinesFirings(t *testing.T) {
 }
 
 func TestSyncStateMergedPRsAndReadySHA(t *testing.T) {
-	s, path, clock := open(t)
+	s, _, clock := open(t)
 	ctx := context.Background()
 	if err := s.PutRules(ctx, []store.SyncRule{rule("a", "merged")}, nil, nil, clock.Now()); err != nil {
 		t.Fatal(err)
@@ -92,7 +96,7 @@ func TestSyncStateMergedPRsAndReadySHA(t *testing.T) {
 	if len(st.Merged) != 0 || st.ReadySHA["P1"] != "aaa" || st.ReadySHA["P3"] != "" || len(st.ReadySHA) != 3 {
 		t.Fatalf("open PRs only, a draft has no ready sha: %+v", st)
 	}
-	if len(st.ApprovalsNeed) == 0 || st.ApprovalsNeed["R1"] != 1 {
+	if len(st.ApprovalsNeed) != 2 || st.ApprovalsNeed["R1"] != 0 {
 		t.Fatalf("each repo carries the approvals it requires: %+v", st.ApprovalsNeed)
 	}
 
@@ -101,7 +105,7 @@ func TestSyncStateMergedPRsAndReadySHA(t *testing.T) {
 	recent := clock.Now().Add(-time.Hour).Unix()
 	r = baseRefresh(clock.Now())
 	r.PRs = r.PRs[1:]
-	r.Links = []store.LinkRow{{PRID: "P2", Key: "INP-7", Source: "branch"}}
+	r.Links = []store.LinkRow{{PRID: "P2", Key: "INP-7", Source: "branch"}, {PRID: "P2", Key: "INP-9", Source: "branch"}}
 	r.Resolved = []store.Resolution{{ID: "P1", State: "merged", MergedAt: &recent}, {ID: "P4", State: "merged", MergedAt: &old}, {ID: "P3", State: "closed"}}
 	if err := s.SaveRefresh(ctx, r); err != nil {
 		t.Fatal(err)
@@ -114,16 +118,14 @@ func TestSyncStateMergedPRsAndReadySHA(t *testing.T) {
 	for _, m := range st.Merged {
 		ids = append(ids, m.ID)
 	}
-	if !slices.Equal(ids, []string{"P1", "P2"}) {
-		t.Fatalf("recent merge and the one just resolved: %v", ids)
+	if !slices.Equal(ids, []string{"P1", "P2", "P4"}) {
+		t.Fatalf("recent merge, the one just resolved, and the old one sharing INP-9 with an open pull request: %v", ids)
 	}
 	if m := st.Merged[0]; m.Repo != "acme/web" || m.Number != 1 || m.Base != "main" || !slices.Equal(m.Tickets, []string{"INP-1", "INP-2"}) {
 		t.Fatalf("%+v", m)
 	}
-	// A merged pull request of any age counts while another PR of the ticket is still open.
-	if _, err := rawDB(t, path).Exec(`INSERT INTO ticket_links (pr_id, ticket_key, source, removed, position) VALUES ('P2', 'INP-9', 'branch', 0, 0)`); err != nil {
-		t.Fatal(err)
-	}
+	// A merged pull request of any age counts while another PR of the ticket is still open: P4 is a
+	// year old, and the refresh above kept it because P2, open, shares INP-9 with it.
 	st, _ = s.SyncState(ctx, clock.Now().Add(-24*time.Hour), nil)
 	ids = nil
 	for _, m := range st.Merged {
@@ -203,11 +205,117 @@ func TestSaveSyncAndRefreshWriteTheEvaluationAtomically(t *testing.T) {
 	if n := count(t, path, `SELECT count(*) FROM rule_firings`); n != 2 {
 		t.Fatalf("firings %d", n)
 	}
-	// A failing write rolls the snapshot back with it.
-	if err := s.SaveSync(ctx, 99, nil, clock.Now(), store.SyncWrite{Activity: []store.ActivityRow{{Kind: "x"}}}); err == nil {
-		t.Fatal("a row without its required columns was accepted")
+	// An empty snapshot leaves the stored one as it is, and the evaluation is still written.
+	before, _ := s.LoadSnapshot(ctx)
+	if err := s.SaveSync(ctx, 99, nil, clock.Now(), store.SyncWrite{Activity: []store.ActivityRow{{Kind: "x"}}}); err != nil {
+		t.Fatal(err)
 	}
-	if snap, _ := s.LoadSnapshot(ctx); snap.Version == 99 {
+	if snap, _ := s.LoadSnapshot(ctx); snap.Version != before.Version || !bytes.Equal(snap.Data, before.Data) {
+		t.Fatal("an empty snapshot replaced the stored one")
+	}
+	if n := count(t, path, `SELECT count(*) FROM activity`); n != 3 {
+		t.Fatalf("activity %d", n)
+	}
+	// A failing write rolls the snapshot back with it.
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.SaveSync(dead, 100, []byte("y"), clock.Now(), store.SyncWrite{Activity: []store.ActivityRow{{Kind: "z"}}}); err == nil {
+		t.Fatal("a cancelled write succeeded")
+	}
+	if snap, _ := s.LoadSnapshot(ctx); snap.Version == 100 {
 		t.Fatal("the snapshot was written although the transaction failed")
+	}
+}
+
+func TestRuleModeDefaultIsStored(t *testing.T) {
+	s, _, clock := open(t)
+	ctx := context.Background()
+	follow, anyRule := rule("a", "merged"), rule("b", "merged")
+	follow.Mode, anyRule.Mode = "default", "any"
+	if err := s.PutRules(ctx, []store.SyncRule{follow, anyRule, rule("c", "merged")}, nil, nil, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Rules(ctx)
+	if err != nil || len(got) != 3 || got[0].Mode != "default" || got[1].Mode != "any" || got[2].Mode != "all" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	bad := rule("d", "merged")
+	bad.Mode = "some"
+	if err := s.PutRules(ctx, []store.SyncRule{bad}, nil, nil, clock.Now()); err == nil {
+		t.Fatal("an unknown mode was stored")
+	}
+}
+
+// The migration that allows mode 'default' rebuilds sync_rules, so it must keep the stored rules with
+// their explicit mode, and their firings.
+func TestMigrationKeepsRulesAndFiringsWhenModeDefaultIsAllowed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.db")
+	db := rawDB(t, path)
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for v, name := range []string{"0001_init.sql", "0002_merge.sql", "0003_sync.sql", "0004_approvals.sql", "0005_repo_prefs.sql"} {
+		body, err := os.ReadFile(filepath.Join("migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			t.Fatal(name, err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, 0)`, v+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO sync_rules (id, position, name, enabled, trigger, filters, target_status, mode) VALUES ('a', 0, 'A', 1, '{"type":"merged"}', '{}', 'Done', 'any')`,
+		`INSERT INTO sync_rules (id, position, name, enabled, trigger, filters, target_status, mode) VALUES ('b', 1, 'B', 0, '{"type":"merged"}', '{}', 'QA', 'all')`,
+		`INSERT INTO rule_firings (rule_id, ticket_key, fingerprint, fired_at) VALUES ('a', 'INP-1', 'fp', 5)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := testutil.NewClock()
+	s, err := store.Open(path, clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	got, err := s.Rules(ctx)
+	if err != nil || len(got) != 2 || got[0].ID != "a" || got[0].Mode != "any" || got[1].ID != "b" || got[1].Mode != "all" || got[1].Enabled {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if n := count(t, path, `SELECT count(*) FROM rule_firings WHERE rule_id = 'a' AND ticket_key = 'INP-1' AND fingerprint = 'fp'`); n != 1 {
+		t.Fatalf("firings kept: %d", n)
+	}
+	got[0].Mode = "default"
+	if err := s.PutRules(ctx, got, nil, nil, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The cascade still works on the rebuilt tables.
+	if err := s.PutRules(ctx, got[1:], nil, nil, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, path, `SELECT count(*) FROM rule_firings`); n != 0 {
+		t.Fatalf("firings of a deleted rule: %d", n)
+	}
+}
+
+func TestRecordFiringsStoresFingerprintsOfKnownRules(t *testing.T) {
+	s, path, clock := open(t)
+	ctx := context.Background()
+	if err := s.PutRules(ctx, []store.SyncRule{rule("a", "merged")}, nil, nil, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	err := s.RecordFirings(ctx, []store.Firing{{Rule: "a", Ticket: "INP-1", Fingerprint: "x"}, {Rule: "gone", Ticket: "INP-1", Fingerprint: "y"}}, clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, path, `SELECT count(*) FROM rule_firings`); n != 1 {
+		t.Fatalf("firings %d", n)
+	}
+	if err := s.RecordFirings(ctx, nil, clock.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

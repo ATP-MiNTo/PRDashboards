@@ -153,6 +153,9 @@ func run(ctx context.Context, o options, e env) error {
 		Rand:      e.rand,
 		Port:      o.port,
 	})
+	if err := oauth.MigrateGitHub(); err != nil {
+		return fmt.Errorf("github tokens: %w", err)
+	}
 	jiraClient := &jira.Client{HTTP: httpClient, Base: jiraAPI, Access: oauth.AtlassianAccess}
 	hub := events.NewHub(events.Options{})
 	acc := accounts{oauth: oauth, store: db}
@@ -174,7 +177,7 @@ func run(ctx context.Context, o options, e env) error {
 		Store:     db,
 		Snapshot:  snapshots,
 		Accounts:  acc,
-		Refresh:   func() { snapshots.Trigger() },
+		Refresh:   func(keys []string) { snapshots.TriggerAfterAction(keys) },
 		Publisher: hub,
 		Log:       log,
 		Clock:     e.clock,
@@ -183,7 +186,7 @@ func run(ctx context.Context, o options, e env) error {
 		GitHub:   ghClient,
 		Snapshot: snapshots,
 		Accounts: acc,
-		Refresh:  func() { snapshots.Trigger() },
+		Refresh:  func([]string) { snapshots.TriggerAfterAction(nil) },
 		Log:      log,
 	})
 	handler, err := api.New(api.Config{

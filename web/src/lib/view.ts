@@ -1,7 +1,7 @@
 import type { Snapshot } from '@/api/client';
 import type { ShowMode } from './show';
 import { inSize, type SizeBucket } from './size';
-import { blockOf, groupsOf, type Filter, type Group } from './snapshot';
+import { blockOf, groupsOf, isStale, prsById, type Filter, type Group } from './snapshot';
 
 /** Which pull requests the list shows: visible only, all with hidden ones dimmed, hidden only. */
 export type HideMode = 'visible' | 'all' | 'hidden';
@@ -99,9 +99,16 @@ export function pageItems(current: number, count: number): (number | null)[] {
 export interface ListStats {
   /** Pull requests in the list, with the tile filter applied. */
   showing: number;
-  /** The three below ignore the tile filter, so a tile keeps its number while it is the filter. */
+  /**
+   * The ones below ignore the tile filter, so a tile keeps its number while it is the filter.
+   * Ready, blocked and draft split the list (`blockOf`); running CI and stale (last commit older
+   * than three days) cut across them.
+   */
   ready: number;
   running: number;
+  blocked: number;
+  draft: number;
+  stale: number;
   /** Stacks, not the pull requests in them. */
   stacks: number;
 }
@@ -116,6 +123,8 @@ export interface ListView {
   off: ReadonlySet<string>;
   /** The size tab. The stat tiles count what it leaves. */
   size: SizeBucket;
+  /** The clock (ms) that "stale" reads. */
+  now: number;
 }
 
 const count = (groups: Group[]) => groups.reduce((n, g) => n + g.ids.length, 0);
@@ -123,15 +132,24 @@ const count = (groups: Group[]) => groups.reduce((n, g) => n + g.ids.length, 0);
 /** What the stat tiles say about the list as the Show, hide and search switches leave it. */
 export function listStats(s: Snapshot, v: ListView): ListStats {
   const base = applyHidden(groupsOf(s, 'all', v), v.hidden, v.mode);
-  const byId = new Map(s.prs.map((p) => [p.id, p]));
-  const out: ListStats = { showing: 0, ready: 0, running: 0, stacks: 0 };
+  const byId = prsById(s);
+  const out: ListStats = {
+    showing: 0,
+    ready: 0,
+    running: 0,
+    blocked: 0,
+    draft: 0,
+    stale: 0,
+    stacks: 0,
+  };
   for (const g of base) {
     if (g.stacked) out.stacks += 1;
     for (const id of g.ids) {
       const p = byId.get(id);
       if (!p) continue;
-      if (blockOf(p).readiness === 'ready') out.ready += 1;
+      out[blockOf(p).readiness] += 1;
       if (p.ci.state === 'running') out.running += 1;
+      if (isStale(p, v.now)) out.stale += 1;
     }
   }
   out.showing =
@@ -150,7 +168,7 @@ export type SizeCounts = Record<SizeBucket, number>;
  */
 export function sizeCounts(s: Snapshot, v: ListView): SizeCounts {
   const groups = applyHidden(groupsOf(s, v.filter, { ...v, size: 'all' }), v.hidden, v.mode);
-  const byId = new Map(s.prs.map((p) => [p.id, p]));
+  const byId = prsById(s);
   const out: SizeCounts = { all: 0, small: 0, medium: 0, large: 0 };
   for (const g of groups) {
     for (const id of g.ids) {
@@ -192,7 +210,7 @@ export function locate(groups: readonly Group[], id: string): Omit<Launched, 'id
 export function pinLaunched(
   groups: Group[],
   launched: readonly Launched[],
-  present: ReadonlySet<string>,
+  present: { has(id: string): boolean },
 ): Group[] {
   if (!launched.some((l) => !present.has(l.id))) return groups;
   const out = groups.map((g) => ({ ...g, ids: [...g.ids] }));

@@ -57,7 +57,8 @@ type SyncState struct {
 	Merged []MergedPR
 	// ReadySHA maps an open pull request to the head commit it had when it became ready.
 	ReadySHA map[string]string
-	// ApprovalsNeed maps a repository id to the approvals it requires (1 to 10).
+	// ApprovalsNeed maps a repository id to the approvals it requires (0 to 10, 0 when
+	// nothing is required).
 	ApprovalsNeed map[string]int
 }
 
@@ -158,6 +159,12 @@ func (s *Store) PutRules(ctx context.Context, list []SyncRule, reset []string, b
 	})
 }
 
+// RecordFirings stores fingerprints in one transaction without moving anything, for the rules whose
+// effective mode changed and must not fire for tickets that already hold.
+func (s *Store) RecordFirings(ctx context.Context, firings []Firing, now time.Time) error {
+	return s.Write(ctx, func(tx *sql.Tx) error { return insertFirings(ctx, tx, now, firings) })
+}
+
 // insertFirings records fingerprints. A firing for a rule that no longer exists is dropped.
 func insertFirings(ctx context.Context, tx *sql.Tx, now time.Time, firings []Firing) error {
 	if len(firings) == 0 {
@@ -189,10 +196,10 @@ func (s *Store) SaveSync(ctx context.Context, version int64, data []byte, now ti
 		if err := writeSync(ctx, tx, now, w); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO snapshot (id, version, data, updated_at) VALUES (1, ?, ?, ?)
-			 ON CONFLICT (id) DO UPDATE SET version = excluded.version, data = excluded.data, updated_at = excluded.updated_at`,
-			version, data, unix(now))
+		if len(data) == 0 {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, snapshotUpsert, version, data, unix(now))
 		return err
 	})
 }

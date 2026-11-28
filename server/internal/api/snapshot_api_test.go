@@ -1,9 +1,12 @@
 package api_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -32,6 +35,7 @@ type stubPoller struct {
 
 	reevaluations int
 	previewed     []rules.Rule
+	batches       int
 	baselined     []rules.Rule
 	preview       poller.RulePreview
 	baseline      []store.Firing
@@ -77,6 +81,18 @@ func (s *stubPoller) Preview(_ context.Context, r rules.Rule) (poller.RulePrevie
 	defer s.mu.Unlock()
 	s.previewed = append(s.previewed, r)
 	return s.preview, nil
+}
+
+func (s *stubPoller) PreviewAll(_ context.Context, rs []rules.Rule) ([]poller.RulePreview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.previewed = append(s.previewed, rs...)
+	s.batches++
+	out := make([]poller.RulePreview, len(rs))
+	for i := range rs {
+		out[i] = s.preview
+	}
+	return out, nil
 }
 
 func (s *stubPoller) Baseline(_ context.Context, rs []rules.Rule) ([]store.Firing, error) {
@@ -128,7 +144,6 @@ type stubAccounts struct {
 	err  error
 }
 
-func (a stubAccounts) GitHubToken(context.Context) (string, error) { return "tok", nil }
 func (a stubAccounts) JiraSite(context.Context) (jira.Site, error) { return a.site, a.err }
 
 type snapRig struct {
@@ -169,6 +184,50 @@ func TestSnapshotServesTheEncodedBytesWithAnETag(t *testing.T) {
 		t.Fatalf("a stale ETag gets the snapshot: %d", w.Code)
 	}
 	wantProblem(t, g.do(http.MethodGet, "/api/snapshot", ""), http.StatusUnauthorized, "unauthenticated")
+}
+
+func TestSnapshotServesTheStoredGzipWhenAccepted(t *testing.T) {
+	g := newSnapRig(t, prRow("PR_1"))
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(g.p.pub.JSON)
+	_ = zw.Close()
+	g.p.pub.Gzip = buf.Bytes()
+	get := func(opts ...reqOpt) *httptest.ResponseRecorder {
+		return g.do(http.MethodGet, "/api/snapshot", "", append([]reqOpt{cookie(g.l.cookie)}, opts...)...)
+	}
+	for _, ae := range []string{"gzip", "br, gzip;q=0.5", "GZIP", "*", "deflate, gzip, br"} {
+		w := get(header("Accept-Encoding", ae))
+		if w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("ETag") != `"7"` ||
+			w.Header().Get("Vary") != "Accept-Encoding" || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
+			t.Fatalf("%q: %d %v", ae, w.Code, w.Header())
+		}
+		zr, err := gzip.NewReader(w.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := io.ReadAll(zr); !bytes.Equal(raw, g.p.pub.JSON) {
+			t.Fatalf("%q: the gzip body is not the snapshot", ae)
+		}
+	}
+	for _, ae := range []string{"", "identity", "gzip;q=0", "br", "*;q=0"} {
+		var opts []reqOpt
+		if ae != "" {
+			opts = append(opts, header("Accept-Encoding", ae))
+		}
+		w := get(opts...)
+		if w.Header().Get("Content-Encoding") != "" || w.Header().Get("Vary") != "Accept-Encoding" || w.Body.String() != string(g.p.pub.JSON) {
+			t.Fatalf("%q: %d %v", ae, w.Code, w.Header())
+		}
+	}
+	w := get(header("Accept-Encoding", "gzip"), header("If-None-Match", `"7"`))
+	if w.Code != http.StatusNotModified || w.Body.Len() != 0 || w.Header().Get("ETag") != `"7"` || w.Header().Get("Vary") != "Accept-Encoding" {
+		t.Fatalf("304 with gzip: %d %v", w.Code, w.Header())
+	}
+	g.p.pub.Gzip = nil
+	if w := get(header("Accept-Encoding", "gzip")); w.Header().Get("Content-Encoding") != "" || w.Body.String() != string(g.p.pub.JSON) {
+		t.Fatal("without stored gzip the raw JSON is served")
+	}
 }
 
 func TestSyncNowAcceptsAndJoins(t *testing.T) {
@@ -301,7 +360,7 @@ func TestTransitionsAreMappedAndErrorsBecomeProblems(t *testing.T) {
 func TestConnectionAndSettingChangesWakeThePoller(t *testing.T) {
 	g := newSnapRig(t)
 	put := func(site string) {
-		body := `{"polling":{"githubSec":120,"jiraSec":900},"theme":"auto","defaultMethodForNewRepos":"squash","deleteBranchAfterMerge":true,"jiraSiteId":` + site + `,"excludedStatuses":["Done","QA"]}`
+		body := `{"polling":{"githubSec":120,"jiraSec":900},"theme":"auto","defaultMethodForNewRepos":"squash","deleteBranchAfterMerge":true,"multiPrTickets":"all","jiraSiteId":` + site + `,"excludedStatuses":["Done","QA"]}`
 		if w := g.do(http.MethodPut, "/api/settings", body, g.l.write()...); w.Code != http.StatusOK {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
@@ -394,7 +453,7 @@ func TestJiraOptionsReturnStatusesAndProjectsAndDegradeToProjects(t *testing.T) 
 func TestChangingTheDefaultMethodResolvesThePullRequestsAgain(t *testing.T) {
 	g := newSnapRig(t)
 	put := func(method string) {
-		body := `{"polling":{"githubSec":120,"jiraSec":900},"theme":"auto","defaultMethodForNewRepos":"` + method + `","deleteBranchAfterMerge":true,"jiraSiteId":null,"excludedStatuses":["Done"]}`
+		body := `{"polling":{"githubSec":120,"jiraSec":900},"theme":"auto","defaultMethodForNewRepos":"` + method + `","deleteBranchAfterMerge":true,"multiPrTickets":"all","jiraSiteId":null,"excludedStatuses":["Done"]}`
 		if w := g.do(http.MethodPut, "/api/settings", body, g.l.write()...); w.Code != http.StatusOK {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
@@ -406,5 +465,51 @@ func TestChangingTheDefaultMethodResolvesThePullRequestsAgain(t *testing.T) {
 	put("rebase")
 	if tr, relinks, _ := g.p.counts(); relinks != 1 || tr != 0 {
 		t.Fatalf("repositories that follow the default take it from cached data: relinks %d triggers %d", relinks, tr)
+	}
+}
+
+func TestChangingTheMultiPrModeEvaluatesAgainWithoutMovingHeldTickets(t *testing.T) {
+	g := newMergeRig(t)
+	follow := strings.Replace(ruleJSON("a", "merged", 0, ""), `"mode":"all"`, `"mode":"default"`, 1)
+	explicit := ruleJSON("b", "merged", 0, "")
+	if w := g.do(http.MethodPut, "/api/rules", putRules(false, follow, explicit), g.l.write()...); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	base := g.p.reevaluations
+	put := func(mode string) {
+		body := `{"polling":{"githubSec":120,"jiraSec":900},"theme":"auto","defaultMethodForNewRepos":"squash","deleteBranchAfterMerge":true,"multiPrTickets":"` + mode + `","jiraSiteId":null,"excludedStatuses":["Done"]}`
+		if w := g.do(http.MethodPut, "/api/settings", body, g.l.write()...); w.Code != http.StatusOK {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	put("all")
+	if g.p.reevaluations != base || len(g.p.baselined) != 0 {
+		t.Fatalf("the same mode changes nothing: %d %d", g.p.reevaluations, len(g.p.baselined))
+	}
+	g.p.baseline = []store.Firing{{Rule: "a", Ticket: "INP-1", Fingerprint: "x"}}
+	put("any")
+	if g.p.reevaluations != base+1 {
+		t.Fatalf("reevaluations %d", g.p.reevaluations)
+	}
+	if len(g.p.baselined) != 1 || g.p.baselined[0].ID != "a" || g.p.baselined[0].Mode != rules.Default {
+		t.Fatalf("only the rules that follow the default are baselined: %+v", g.p.baselined)
+	}
+	st, _ := g.store.SyncState(t.Context(), g.clock.Now(), nil)
+	if len(st.Fired) != 1 || st.Fired[0].Rule != "a" || st.Fired[0].Fingerprint != "x" {
+		t.Fatalf("what holds is recorded so nothing moves: %+v", st.Fired)
+	}
+	got, _ := g.store.GetSettings(t.Context())
+	if got.MultiPrTickets != "any" {
+		t.Fatalf("%+v", got)
+	}
+
+	// Without a rule that follows the default there is nothing to record.
+	if w := g.do(http.MethodPut, "/api/rules", putRules(false, explicit), g.l.write()...); w.Code != http.StatusOK {
+		t.Fatalf("%d", w.Code)
+	}
+	g.p.baselined = nil
+	put("all")
+	if len(g.p.baselined) != 0 {
+		t.Fatalf("%+v", g.p.baselined)
 	}
 }

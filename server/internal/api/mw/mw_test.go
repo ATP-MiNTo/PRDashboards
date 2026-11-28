@@ -2,6 +2,7 @@ package mw_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/api/mw"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/logging"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/testutil"
 )
 
@@ -47,6 +49,19 @@ func TestRecover(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "secret-detail") {
 		t.Fatal("panic not logged")
+	}
+}
+
+func TestRecoverRedactsTokensInThePanicValue(t *testing.T) {
+	const tok = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	for name, v := range map[string]any{"string": "failed with " + tok, "error": fmt.Errorf("failed with %s", tok)} {
+		var logs bytes.Buffer
+		log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(&logs, nil)))
+		h := mw.Recover(log)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(v) }))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		if strings.Contains(logs.String(), tok) || !strings.Contains(logs.String(), "failed with [redacted]") {
+			t.Errorf("%s: %s", name, logs.String())
+		}
 	}
 }
 
@@ -225,7 +240,9 @@ func TestValidateRestoresBody(t *testing.T) {
 func TestProtectedSurface(t *testing.T) {
 	cases := map[string]bool{
 		"/api": true, "/api/": true, "/api/settings": true, "/events": true,
-		"/oauth/github/start": true, "/oauth/atlassian/start": true, "/oauth/x/start": true,
+		"/api/github/pat": true, "/api/github/tokens": true, "/api/github/tokens/0a0b0c0d": true,
+		"/api/github/tokens/0a0b0c0d/check": true,
+		"/oauth/github/start":               true, "/oauth/atlassian/start": true, "/oauth/x/start": true,
 		"/oauth/github/callback": false, "/oauth/finish/": false, "/oauth//start": false,
 		"/oauth/github/start/": false, "/oauth/github/start/x": false, "/oauth/start": false,
 		"/": false, "/setup/": false, "/auth/done/": false, "/apix": false,
@@ -235,5 +252,39 @@ func TestProtectedSurface(t *testing.T) {
 		if got := mw.Protected(r); got != want {
 			t.Errorf("%s: %v, want %v", path, got, want)
 		}
+	}
+}
+
+func TestRateLimitPreviewsHaveTheirOwnBucket(t *testing.T) {
+	clock := testutil.NewClock()
+	h := mw.RateLimit(clock.Now)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	send := func(path string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		return w.Code
+	}
+	for i := range 120 {
+		path := "/api/rules/preview"
+		if i%2 == 1 {
+			path = "/api/rules/previews"
+		}
+		if c := send(path); c != http.StatusNoContent {
+			t.Fatalf("preview %d: status %d", i, c)
+		}
+	}
+	if c := send("/api/rules/previews"); c != http.StatusTooManyRequests {
+		t.Fatalf("121st preview: status %d", c)
+	}
+	// The write budget is untouched by the previews, and they do not spend it.
+	for i := range 30 {
+		if c := send("/api/anything"); c != http.StatusNoContent {
+			t.Fatalf("write %d: status %d", i, c)
+		}
+	}
+	if c := send("/api/anything"); c != http.StatusTooManyRequests {
+		t.Fatalf("31st write: status %d", c)
+	}
+	if c := send("/api/rules/preview"); c != http.StatusTooManyRequests {
+		t.Fatalf("preview while the preview bucket is empty: status %d", c)
 	}
 }

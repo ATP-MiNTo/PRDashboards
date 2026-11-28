@@ -183,12 +183,26 @@ describe('api client operations', () => {
     expect(init?.body).toBe(body === undefined ? undefined : JSON.stringify(body));
   });
 
+  it('previews all rules with one POST /api/rules/previews', async () => {
+    fetchMock.mockResolvedValueOnce(json(session));
+    await getSession();
+    fetchMock.mockResolvedValueOnce(json({ previews: [] }));
+    const rules = [{ id: 'a' }, { id: 'b' }] as client.SyncRule[];
+    await expect(client.previewRules(rules)).resolves.toEqual({ previews: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe('/api/rules/previews');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ rules }));
+  });
+
   it('puts the settings and returns the saved ones', async () => {
     const saved = {
       polling: { githubSec: 60, jiraSec: 300 },
       theme: 'auto',
       defaultMethodForNewRepos: 'squash',
       deleteBranchAfterMerge: false,
+      multiPrTickets: 'all',
       jiraSiteId: null,
       excludedStatuses: ['Done'] as string[],
     } as const;
@@ -275,7 +289,8 @@ describe('review actions', () => {
           title: 'Forbidden',
           status: 403,
           code: 'missing_permission',
-          detail: 'The token needs the GitHub permission pull_requests: write',
+          detail:
+            "This token can't write to acme/web: it needs the GitHub permission pull_requests: write. A fine-grained token works for one owner only, so a repository of another owner needs a token from that owner.",
         },
         403,
         'application/problem+json',
@@ -284,7 +299,8 @@ describe('review actions', () => {
     await expect(client.markPrReady('PR_1', { expectedHeadSha: sha })).rejects.toMatchObject({
       status: 403,
       code: 'missing_permission',
-      detail: 'The token needs the GitHub permission pull_requests: write',
+      detail:
+        "This token can't write to acme/web: it needs the GitHub permission pull_requests: write. A fine-grained token works for one owner only, so a repository of another owner needs a token from that owner.",
     });
   });
 });

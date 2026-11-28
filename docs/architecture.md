@@ -62,17 +62,19 @@ sequenceDiagram
   participant B as Browser
 
   T->>P: refresh (joins running one if any)
-  P->>G: two GraphQL searches in parallel, assigned and authored, each paginated (one query per 50 PRs)
-  P->>G: two merged PR searches (only if PRs left the open list)
+  P->>G: three GraphQL searches in parallel, assigned, authored and review requested, each paginated (one query per 50 PRs)
+  P->>G: three merged PR searches (only if PRs left the open list)
   P->>P: link tickets, detect stacks (in memory)
+  Note over P: after a merge or review (TriggerAfterAction): GitHub only outside backoff, Jira only for the acted keys
   P->>J: JQL key in (...) per 100 keys (Jira interval)
   P->>S: upsert repos, prs, links (one transaction)
   P->>R: evaluate rules (pure, time passed in)
   R-->>P: firings
   P->>J: transitions for firing tickets only
   P->>S: activity + rule_firings (one transaction)
-  P->>H: snapshot version N
+  P->>H: snapshot version N (only when the snapshot changed)
   H-->>B: event: snapshot N
+  P->>H: sync-status (always, with the sync times and API usage)
   B->>P: GET /api/snapshot (If-None-Match)
 ```
 
@@ -107,11 +109,13 @@ sequenceDiagram
 
 ### Calls and performance
 
-- No N+1 calls. The PR list is two paginated GraphQL searches, assigned to me and opened by me, run in parallel and merged by PR id. Tickets are one JQL per 100 keys.
+- No N+1 calls. The PR list is three paginated GraphQL searches per connected GitHub token (at most 10), assigned to me, opened by me and review requested from me, run in parallel for one token and merged by PR id across the tokens ([features/github-tokens.md](features/github-tokens.md)). Tickets are one JQL per 100 keys.
   Transitions are fetched only for the tickets being moved. The only single-PR call is the re-check
   before a merge.
 - One refresh at a time. Browser tabs read the snapshot and never trigger outside calls on their
-  own.
+  own. A refresh that changes nothing keeps the snapshot version and sends no snapshot event. A refresh
+  that follows a merge or a review respects the GitHub backoff and asks Jira only for the tickets it
+  moved; the person's Sync overrides the backoff.
 - At most 4 parallel outbound requests per provider. Back off on `403`, `429` and `503`.
 - Stack detection, linking and rule evaluation are O(n) passes with maps, never nested scans over
   all PRs.
@@ -140,7 +144,7 @@ sequenceDiagram
 - `rules`, `linking`, `stacks` and the merge method resolver are pure: no network, no database, no
   clock. Time is passed in.
 - Only `github`, `jira` and `auth` make outbound calls. Only `store` touches SQLite.
-- The web app talks only to `/api/*` and `/events` on its own origin.
+- The web app talks only to `/api/*` and `/events` on its own origin. One `EventSource` serves all the tabs of a browser: a tab elected with a Web Lock reads `/events` and rebroadcasts the events to the others ([command-table.md](features/command-table.md)).
 - `api/openapi.yaml` is the contract. Go and TS types are generated from it and never edited by
   hand.
 
@@ -158,6 +162,7 @@ sequenceDiagram
 | Security middleware | [features/security.md](features/security.md) | Built |
 | Storage and secrets | [features/storage.md](features/storage.md) | Built |
 | GitHub and Jira auth | [features/auth.md](features/auth.md) | Built |
+| Several GitHub tokens | [features/github-tokens.md](features/github-tokens.md) | Built |
 | Poller and snapshot | [features/poller.md](features/poller.md) | Built |
 | Command Table | [features/command-table.md](features/command-table.md) | Built |
 | Toolbar, show by role, hidden pull requests, pager and footer | [features/toolbar-pager-footer.md](features/toolbar-pager-footer.md) | Built |
