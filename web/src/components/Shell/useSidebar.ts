@@ -75,16 +75,19 @@ export function useSidebar({ hold = false }: { hold?: boolean } = {}) {
   const autoCollapse = wide && wideOpen;
   useEffect(() => {
     if (!autoCollapse) return;
+    // The sidebar never folds while the focus is anywhere inside it, whether it got there by the
+    // keyboard or by a click. It folds once the focus has left and the pointer has stayed away.
+    let inside = false;
+    const focusHeld = () => !!aside.current?.contains(document.activeElement);
     const timer = createIdleTimer({
       delayMs: AUTO_COLLAPSE_MS,
       onIdle: () => setFolded(true),
       // A dialog over the page (the repository settings, a note, the rules) keeps the sidebar open too.
       isHeld: () =>
         holdRef.current ||
-        !!aside.current?.contains(document.activeElement) ||
+        focusHeld() ||
         document.querySelector('[role="dialog"][aria-modal="true"]') !== null,
     });
-    let inside = false;
     const onMove = (e: MouseEvent) => {
       if (aside.current?.contains(e.target as Node)) {
         inside = true;

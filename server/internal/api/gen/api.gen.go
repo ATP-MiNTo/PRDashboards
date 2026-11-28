@@ -81,19 +81,19 @@ func (e CiState) Valid() bool {
 
 // Defines values for DeleteBranchChoice.
 const (
-	Default DeleteBranchChoice = "default"
-	No      DeleteBranchChoice = "no"
-	Yes     DeleteBranchChoice = "yes"
+	DeleteBranchChoiceDefault DeleteBranchChoice = "default"
+	DeleteBranchChoiceNo      DeleteBranchChoice = "no"
+	DeleteBranchChoiceYes     DeleteBranchChoice = "yes"
 )
 
 // Valid indicates whether the value is a known member of the DeleteBranchChoice enum.
 func (e DeleteBranchChoice) Valid() bool {
 	switch e {
-	case Default:
+	case DeleteBranchChoiceDefault:
 		return true
-	case No:
+	case DeleteBranchChoiceNo:
 		return true
-	case Yes:
+	case DeleteBranchChoiceYes:
 		return true
 	default:
 		return false
@@ -102,19 +102,40 @@ func (e DeleteBranchChoice) Valid() bool {
 
 // Defines values for GithubAccountMethod.
 const (
-	App   GithubAccountMethod = "app"
-	Oauth GithubAccountMethod = "oauth"
-	Pat   GithubAccountMethod = "pat"
+	GithubAccountMethodApp   GithubAccountMethod = "app"
+	GithubAccountMethodOauth GithubAccountMethod = "oauth"
+	GithubAccountMethodPat   GithubAccountMethod = "pat"
 )
 
 // Valid indicates whether the value is a known member of the GithubAccountMethod enum.
 func (e GithubAccountMethod) Valid() bool {
 	switch e {
-	case App:
+	case GithubAccountMethodApp:
 		return true
-	case Oauth:
+	case GithubAccountMethodOauth:
 		return true
-	case Pat:
+	case GithubAccountMethodPat:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GithubTokenMethod.
+const (
+	GithubTokenMethodApp   GithubTokenMethod = "app"
+	GithubTokenMethodOauth GithubTokenMethod = "oauth"
+	GithubTokenMethodPat   GithubTokenMethod = "pat"
+)
+
+// Valid indicates whether the value is a known member of the GithubTokenMethod enum.
+func (e GithubTokenMethod) Valid() bool {
+	switch e {
+	case GithubTokenMethodApp:
+		return true
+	case GithubTokenMethodOauth:
+		return true
+	case GithubTokenMethodPat:
 		return true
 	default:
 		return false
@@ -228,16 +249,19 @@ func (e ReviewResultAction) Valid() bool {
 
 // Defines values for RuleMode.
 const (
-	All RuleMode = "all"
-	Any RuleMode = "any"
+	RuleModeAll     RuleMode = "all"
+	RuleModeAny     RuleMode = "any"
+	RuleModeDefault RuleMode = "default"
 )
 
 // Valid indicates whether the value is a known member of the RuleMode enum.
 func (e RuleMode) Valid() bool {
 	switch e {
-	case All:
+	case RuleModeAll:
 		return true
-	case Any:
+	case RuleModeAny:
+		return true
+	case RuleModeDefault:
 		return true
 	default:
 		return false
@@ -304,6 +328,24 @@ func (e SettingsDefaultMethodForNewRepos) Valid() bool {
 	case SettingsDefaultMethodForNewReposRebase:
 		return true
 	case SettingsDefaultMethodForNewReposSquash:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsMultiPrTickets.
+const (
+	SettingsMultiPrTicketsAll SettingsMultiPrTickets = "all"
+	SettingsMultiPrTicketsAny SettingsMultiPrTickets = "any"
+)
+
+// Valid indicates whether the value is a known member of the SettingsMultiPrTickets enum.
+func (e SettingsMultiPrTickets) Valid() bool {
+	switch e {
+	case SettingsMultiPrTicketsAll:
+		return true
+	case SettingsMultiPrTicketsAny:
 		return true
 	default:
 		return false
@@ -380,6 +422,7 @@ func (e SnapshotPrReviewDecision) Valid() bool {
 const (
 	Assigned SnapshotPrRoles = "assigned"
 	Authored SnapshotPrRoles = "authored"
+	Reviewer SnapshotPrRoles = "reviewer"
 )
 
 // Valid indicates whether the value is a known member of the SnapshotPrRoles enum.
@@ -388,6 +431,35 @@ func (e SnapshotPrRoles) Valid() bool {
 	case Assigned:
 		return true
 	case Authored:
+		return true
+	case Reviewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SnapshotRepoViewerPermission.
+const (
+	ADMIN    SnapshotRepoViewerPermission = "ADMIN"
+	MAINTAIN SnapshotRepoViewerPermission = "MAINTAIN"
+	READ     SnapshotRepoViewerPermission = "READ"
+	TRIAGE   SnapshotRepoViewerPermission = "TRIAGE"
+	WRITE    SnapshotRepoViewerPermission = "WRITE"
+)
+
+// Valid indicates whether the value is a known member of the SnapshotRepoViewerPermission enum.
+func (e SnapshotRepoViewerPermission) Valid() bool {
+	switch e {
+	case ADMIN:
+		return true
+	case MAINTAIN:
+		return true
+	case READ:
+		return true
+	case TRIAGE:
+		return true
+	case WRITE:
 		return true
 	default:
 		return false
@@ -487,10 +559,14 @@ func (e TicketSummaryStatusCategory) Valid() bool {
 	}
 }
 
-// Accounts defines model for Accounts.
+// Accounts github is the summary of the GitHub connection: connected when any token is stored, login, method and warning of the primary (first) token, needsReconnect when any token needs it. githubTokens lists every token, primary first.
 type Accounts struct {
 	Github GithubAccount `json:"github"`
-	Jira   JiraAccount   `json:"jira"`
+
+	// GithubTokenLimit The most tokens that can be connected (10).
+	GithubTokenLimit int           `json:"githubTokenLimit"`
+	GithubTokens     []GithubToken `json:"githubTokens"`
+	Jira             JiraAccount   `json:"jira"`
 }
 
 // ActivityItem defines model for ActivityItem.
@@ -512,16 +588,23 @@ type ActivityPage struct {
 	NextCursor *int64         `json:"nextCursor"`
 }
 
+// AddTokenRequest defines model for AddTokenRequest.
+type AddTokenRequest struct {
+	// Name The person's name for a token: 1 to 40 characters after trimming, without control characters, unique among the tokens ignoring case. A PAT added without a name is called Token (login), made unique.
+	Name  *TokenName `json:"name,omitempty"`
+	Token string     `json:"token"`
+}
+
 // Approvals have counts the distinct reviewers whose latest review is APPROVED, need is the repository's approvalsRequired, and changesRequested counts the reviewers whose latest review requests changes. The merge is refused, here and on the server, while have is below need ("Needs N approvals, has M").
 type Approvals struct {
 	ChangesRequested int `json:"changesRequested"`
 	Have             int `json:"have"`
 
-	// Need Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 1 when never set.
+	// Need Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 0 when never set: nothing is required.
 	Need ApprovalsRequired `json:"need"`
 }
 
-// ApprovalsRequired Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 1 when never set.
+// ApprovalsRequired Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 0 when never set: nothing is required.
 type ApprovalsRequired = int
 
 // ApproveRequest defines model for ApproveRequest.
@@ -613,6 +696,27 @@ type GithubAccount struct {
 
 // GithubAccountMethod defines model for GithubAccount.Method.
 type GithubAccountMethod string
+
+// GithubToken One stored GitHub credential, without the token. The first one in the list is the primary one, which wins a tie when several tokens see the same repository.
+type GithubToken struct {
+	// FineGrained A fine-grained personal access token, which works for one owner only.
+	FineGrained bool `json:"fineGrained"`
+
+	// Id Random and stable for the life of the token.
+	Id     string            `json:"id"`
+	Login  string            `json:"login"`
+	Method GithubTokenMethod `json:"method"`
+
+	// Name The person's name for a token: 1 to 40 characters after trimming, without control characters, unique among the tokens ignoring case. A PAT added without a name is called Token (login), made unique.
+	Name TokenName `json:"name"`
+
+	// NeedsReconnect GitHub refused to refresh (App or OAuth token) or to accept the token, so the person must sign in again or replace it.
+	NeedsReconnect bool    `json:"needsReconnect"`
+	Warning        *string `json:"warning"`
+}
+
+// GithubTokenMethod defines model for GithubToken.Method.
+type GithubTokenMethod string
 
 // JiraAccount defines model for JiraAccount.
 type JiraAccount struct {
@@ -717,7 +821,9 @@ type OAuthComplete struct {
 
 // PatRequest defines model for PatRequest.
 type PatRequest struct {
-	Token string `json:"token"`
+	// Name The person's name for a token: 1 to 40 characters after trimming, without control characters, unique among the tokens ignoring case. A PAT added without a name is called Token (login), made unique.
+	Name  *TokenName `json:"name,omitempty"`
+	Token string     `json:"token"`
 }
 
 // PollingSeconds Seconds between refreshes of one source: any multiple of 15 from 30 to 3600. The 30 second floor keeps the GraphQL budget safe; the poller also honours GitHub's rate limit headers and runs one refresh at a time.
@@ -753,7 +859,7 @@ type ProviderSetup struct {
 	InstallUrl *string `json:"installUrl,omitempty"`
 }
 
-// RateLimitUsage The GitHub GraphQL budget as the last refresh left it, taken from the rateLimit field of the two searches (no extra call). Only the github source has it. Absent before the first refresh, after the connection is lost, and in snapshots stored before it existed.
+// RateLimitUsage The GitHub GraphQL budget as the last refresh left it, taken from the rateLimit field of the three searches (no extra call). Only the github source has it. Absent before the first refresh, after the connection is lost, and in snapshots stored before it existed.
 type RateLimitUsage struct {
 	Limit int `json:"limit"`
 
@@ -769,9 +875,15 @@ type ReadyRequest struct {
 	ExpectedHeadSha string `json:"expectedHeadSha"`
 }
 
+// RenameTokenRequest defines model for RenameTokenRequest.
+type RenameTokenRequest struct {
+	// Name The person's name for a token: 1 to 40 characters after trimming, without control characters, unique among the tokens ignoring case. A PAT added without a name is called Token (login), made unique.
+	Name TokenName `json:"name"`
+}
+
 // RepoSettings defines model for RepoSettings.
 type RepoSettings struct {
-	// ApprovalsRequired Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 1 when never set.
+	// ApprovalsRequired Approvals a pull request of the repository needs before the dashboard lets it merge, counted as distinct reviewers whose latest review is an approval. 0 when never set: nothing is required.
 	ApprovalsRequired ApprovalsRequired `json:"approvalsRequired"`
 	BranchRules       []BranchRule      `json:"branchRules"`
 	DefaultMethod     MergeMethodName   `json:"defaultMethod"`
@@ -869,7 +981,7 @@ type RuleFilters struct {
 	Status    string `json:"status"`
 }
 
-// RuleMode defines model for RuleMode.
+// RuleMode How a ticket with several pull requests meets a rule. "all": when the last pull request meets it. "any": when the first one does. "default" follows Settings.multiPrTickets.
 type RuleMode string
 
 // RuleMove defines model for RuleMove.
@@ -928,7 +1040,10 @@ type Settings struct {
 	// ExcludedStatuses Jira statuses whose tickets no status sync rule ever moves. Compared without regard to case. Defaults to ["Done"].
 	ExcludedStatuses []string `json:"excludedStatuses"`
 	JiraSiteId       *string  `json:"jiraSiteId"`
-	Polling          struct {
+
+	// MultiPrTickets When a ticket linked to several pull requests moves, for the status sync rules whose mode is "default": "all" when the last pull request meets the rule, "any" when the first one does. Defaults to "all".
+	MultiPrTickets SettingsMultiPrTickets `json:"multiPrTickets"`
+	Polling        struct {
 		// GithubSec Seconds between refreshes of one source: any multiple of 15 from 30 to 3600. The 30 second floor keeps the GraphQL budget safe; the poller also honours GitHub's rate limit headers and runs one refresh at a time.
 		GithubSec PollingSeconds `json:"githubSec"`
 
@@ -940,6 +1055,9 @@ type Settings struct {
 
 // SettingsDefaultMethodForNewRepos defines model for Settings.DefaultMethodForNewRepos.
 type SettingsDefaultMethodForNewRepos string
+
+// SettingsMultiPrTickets When a ticket linked to several pull requests moves, for the status sync rules whose mode is "default": "all" when the last pull request meets the rule, "any" when the first one does. Defaults to "all".
+type SettingsMultiPrTickets string
 
 // SettingsTheme defines model for Settings.Theme.
 type SettingsTheme string
@@ -989,7 +1107,7 @@ type SnapshotPr struct {
 	ReviewRequests   []string                  `json:"reviewRequests"`
 	Reviews          []Review                  `json:"reviews"`
 
-	// Roles Why the pull request is listed. Both can be present, and the list is never empty.
+	// Roles Why the pull request is listed: assigned to the user, opened by the user, or waiting for the user's review (reviewer). Several can be present, and the list is never empty.
 	Roles        []SnapshotPrRoles `json:"roles"`
 	Stack        *StackInfo        `json:"stack"`
 	TicketLookup TicketLookup      `json:"ticketLookup"`
@@ -1017,7 +1135,19 @@ type SnapshotRepo struct {
 	NameWithOwner string `json:"nameWithOwner"`
 	RebaseAllowed bool   `json:"rebaseAllowed"`
 	SquashAllowed bool   `json:"squashAllowed"`
+
+	// TokenId The GitHub token this repository is read and written with: among the tokens whose searches returned it, the one with the highest viewerPermission, the first in the list on a tie. Absent in a snapshot stored before several tokens existed, which the merge and review actions then answer with the primary token.
+	TokenId *string `json:"tokenId,omitempty"`
+
+	// TokenName The name of that token (not a secret).
+	TokenName *string `json:"tokenName,omitempty"`
+
+	// ViewerPermission The role of the GitHub account of the chosen token (tokenId) on the repository. It is the account's role, not what the token may do (a fine-grained token can still lack Pull requests: write there). Absent for a snapshot stored before the field existed, and when GitHub did not say; the web then blocks nothing.
+	ViewerPermission *SnapshotRepoViewerPermission `json:"viewerPermission,omitempty"`
 }
+
+// SnapshotRepoViewerPermission The role of the GitHub account of the chosen token (tokenId) on the repository. It is the account's role, not what the token may do (a fine-grained token can still lack Pull requests: write there). Absent for a snapshot stored before the field existed, and when GitHub did not say; the web then blocks nothing.
+type SnapshotRepoViewerPermission string
 
 // SnapshotTicket defines model for SnapshotTicket.
 type SnapshotTicket struct {
@@ -1044,7 +1174,7 @@ type SourceState string
 type SourceStatus struct {
 	Error *string `json:"error"`
 
-	// RateLimit The GitHub GraphQL budget as the last refresh left it, taken from the rateLimit field of the two searches (no extra call). Only the github source has it. Absent before the first refresh, after the connection is lost, and in snapshots stored before it existed.
+	// RateLimit The GitHub GraphQL budget as the last refresh left it, taken from the rateLimit field of the three searches (no extra call). Only the github source has it. Absent before the first refresh, after the connection is lost, and in snapshots stored before it existed.
 	RateLimit *RateLimitUsage `json:"rateLimit,omitempty"`
 	ResetAt   *time.Time      `json:"resetAt"`
 	State     SourceState     `json:"state"`
@@ -1078,10 +1208,12 @@ type SyncRule struct {
 	Filters RuleFilters `json:"filters"`
 
 	// Hours Age of the latest commit in hours, 1 to 720, for commit_stale. 0 for every other trigger.
-	Hours int      `json:"hours"`
-	Id    string   `json:"id"`
-	Mode  RuleMode `json:"mode"`
-	Name  string   `json:"name"`
+	Hours int    `json:"hours"`
+	Id    string `json:"id"`
+
+	// Mode How a ticket with several pull requests meets a rule. "all": when the last pull request meets it. "any": when the first one does. "default" follows Settings.multiPrTickets.
+	Mode RuleMode `json:"mode"`
+	Name string   `json:"name"`
 
 	// Target The name of the Jira status to move the ticket to.
 	Target  string      `json:"target"`
@@ -1144,6 +1276,9 @@ type TicketWaiting struct {
 	WaitingOn []PrRef `json:"waitingOn"`
 }
 
+// TokenName The person's name for a token: 1 to 40 characters after trimming, without control characters, unique among the tokens ignoring case. A PAT added without a name is called Token (login), made unique.
+type TokenName = string
+
 // Transition defines model for Transition.
 type Transition struct {
 	Fields     []TransitionField `json:"fields"`
@@ -1182,6 +1317,9 @@ type RepoId = string
 
 // RetryId defines model for RetryId.
 type RetryId = int64
+
+// TokenId defines model for TokenId.
+type TokenId = string
 
 // BadGateway defines model for BadGateway.
 type BadGateway = Problem
@@ -1229,6 +1367,12 @@ type GetSnapshotParams struct {
 
 // PutGithubPatJSONRequestBody defines body for PutGithubPat for application/json ContentType.
 type PutGithubPatJSONRequestBody = PatRequest
+
+// AddGithubTokenJSONRequestBody defines body for AddGithubToken for application/json ContentType.
+type AddGithubTokenJSONRequestBody = AddTokenRequest
+
+// RenameGithubTokenJSONRequestBody defines body for RenameGithubToken for application/json ContentType.
+type RenameGithubTokenJSONRequestBody = RenameTokenRequest
 
 // CompleteOAuthJSONRequestBody defines body for CompleteOAuth for application/json ContentType.
 type CompleteOAuthJSONRequestBody = OAuthComplete
@@ -1286,6 +1430,18 @@ type ServerInterface interface {
 	// PutGithubPat Validate and store a GitHub personal access token
 	// (PUT /api/github/pat)
 	PutGithubPat(w http.ResponseWriter, r *http.Request)
+	// AddGithubToken Add a GitHub personal access token
+	// (POST /api/github/tokens)
+	AddGithubToken(w http.ResponseWriter, r *http.Request)
+	// DeleteGithubToken Remove a GitHub token
+	// (DELETE /api/github/tokens/{id})
+	DeleteGithubToken(w http.ResponseWriter, r *http.Request, id TokenId)
+	// RenameGithubToken Rename a GitHub token
+	// (PUT /api/github/tokens/{id})
+	RenameGithubToken(w http.ResponseWriter, r *http.Request, id TokenId)
+	// CheckGithubToken Check one GitHub token with GitHub now
+	// (POST /api/github/tokens/{id}/check)
+	CheckGithubToken(w http.ResponseWriter, r *http.Request, id TokenId)
 	// GetJiraOptions The status names and project keys of the connected Jira site, for the rule form
 	// (GET /api/jira/options)
 	GetJiraOptions(w http.ResponseWriter, r *http.Request)
@@ -1498,6 +1654,98 @@ func (siw *ServerInterfaceWrapper) PutGithubPat(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutGithubPat(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddGithubToken operation middleware
+func (siw *ServerInterfaceWrapper) AddGithubToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddGithubToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteGithubToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteGithubToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteGithubToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameGithubToken operation middleware
+func (siw *ServerInterfaceWrapper) RenameGithubToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameGithubToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckGithubToken operation middleware
+func (siw *ServerInterfaceWrapper) CheckGithubToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckGithubToken(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2214,6 +2462,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/setup", wrapper.GetSetup)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/setup/{provider}", wrapper.PutSetupClient)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/github/pat", wrapper.PutGithubPat)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/github/tokens", wrapper.AddGithubToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/github/tokens/{id}", wrapper.DeleteGithubToken)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/github/tokens/{id}", wrapper.RenameGithubToken)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/github/tokens/{id}/check", wrapper.CheckGithubToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/accounts", wrapper.GetAccounts)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/accounts/{provider}", wrapper.DisconnectAccount)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/accounts/{provider}/check", wrapper.CheckAccount)
@@ -2412,6 +2664,38 @@ func (response PutGithubPat200JSONResponse) VisitPutGithubPatResponse(w http.Res
 	return err
 }
 
+type PutGithubPat403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PutGithubPat403ApplicationProblemPlusJSONResponse) VisitPutGithubPatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutGithubPat409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PutGithubPat409ApplicationProblemPlusJSONResponse) VisitPutGithubPatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutGithubPat422ApplicationProblemPlusJSONResponse struct {
 	UnprocessableApplicationProblemPlusJSONResponse
 }
@@ -2433,6 +2717,265 @@ type PutGithubPat502ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutGithubPat502ApplicationProblemPlusJSONResponse) VisitPutGithubPatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadGatewayApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGithubTokenRequestObject struct {
+	Body *AddGithubTokenJSONRequestBody
+}
+
+type AddGithubTokenResponseObject interface {
+	VisitAddGithubTokenResponse(w http.ResponseWriter) error
+}
+
+type AddGithubToken201JSONResponse GithubToken
+
+func (response AddGithubToken201JSONResponse) VisitAddGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGithubToken403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AddGithubToken403ApplicationProblemPlusJSONResponse) VisitAddGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGithubToken409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AddGithubToken409ApplicationProblemPlusJSONResponse) VisitAddGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGithubToken422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response AddGithubToken422ApplicationProblemPlusJSONResponse) VisitAddGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGithubToken502ApplicationProblemPlusJSONResponse struct {
+	BadGatewayApplicationProblemPlusJSONResponse
+}
+
+func (response AddGithubToken502ApplicationProblemPlusJSONResponse) VisitAddGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadGatewayApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGithubTokenRequestObject struct {
+	Id TokenId `json:"id"`
+}
+
+type DeleteGithubTokenResponseObject interface {
+	VisitDeleteGithubTokenResponse(w http.ResponseWriter) error
+}
+
+type DeleteGithubToken204Response struct {
+}
+
+func (response DeleteGithubToken204Response) VisitDeleteGithubTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteGithubToken404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteGithubToken404ApplicationProblemPlusJSONResponse) VisitDeleteGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGithubTokenRequestObject struct {
+	Id   TokenId `json:"id"`
+	Body *RenameGithubTokenJSONRequestBody
+}
+
+type RenameGithubTokenResponseObject interface {
+	VisitRenameGithubTokenResponse(w http.ResponseWriter) error
+}
+
+type RenameGithubToken200JSONResponse GithubToken
+
+func (response RenameGithubToken200JSONResponse) VisitRenameGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGithubToken404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response RenameGithubToken404ApplicationProblemPlusJSONResponse) VisitRenameGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGithubToken409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response RenameGithubToken409ApplicationProblemPlusJSONResponse) VisitRenameGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGithubToken422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response RenameGithubToken422ApplicationProblemPlusJSONResponse) VisitRenameGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckGithubTokenRequestObject struct {
+	Id TokenId `json:"id"`
+}
+
+type CheckGithubTokenResponseObject interface {
+	VisitCheckGithubTokenResponse(w http.ResponseWriter) error
+}
+
+type CheckGithubToken200JSONResponse Accounts
+
+func (response CheckGithubToken200JSONResponse) VisitCheckGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckGithubToken404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CheckGithubToken404ApplicationProblemPlusJSONResponse) VisitCheckGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckGithubToken422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response CheckGithubToken422ApplicationProblemPlusJSONResponse) VisitCheckGithubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckGithubToken502ApplicationProblemPlusJSONResponse struct {
+	BadGatewayApplicationProblemPlusJSONResponse
+}
+
+func (response CheckGithubToken502ApplicationProblemPlusJSONResponse) VisitCheckGithubTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.BadGatewayApplicationProblemPlusJSONResponse); err != nil {
@@ -3835,6 +4378,18 @@ type StrictServerInterface interface {
 	// PutGithubPat Validate and store a GitHub personal access token
 	// (PUT /api/github/pat)
 	PutGithubPat(ctx context.Context, request PutGithubPatRequestObject) (PutGithubPatResponseObject, error)
+	// AddGithubToken Add a GitHub personal access token
+	// (POST /api/github/tokens)
+	AddGithubToken(ctx context.Context, request AddGithubTokenRequestObject) (AddGithubTokenResponseObject, error)
+	// DeleteGithubToken Remove a GitHub token
+	// (DELETE /api/github/tokens/{id})
+	DeleteGithubToken(ctx context.Context, request DeleteGithubTokenRequestObject) (DeleteGithubTokenResponseObject, error)
+	// RenameGithubToken Rename a GitHub token
+	// (PUT /api/github/tokens/{id})
+	RenameGithubToken(ctx context.Context, request RenameGithubTokenRequestObject) (RenameGithubTokenResponseObject, error)
+	// CheckGithubToken Check one GitHub token with GitHub now
+	// (POST /api/github/tokens/{id}/check)
+	CheckGithubToken(ctx context.Context, request CheckGithubTokenRequestObject) (CheckGithubTokenResponseObject, error)
 	// GetJiraOptions The status names and project keys of the connected Jira site, for the rule form
 	// (GET /api/jira/options)
 	GetJiraOptions(ctx context.Context, request GetJiraOptionsRequestObject) (GetJiraOptionsResponseObject, error)
@@ -4089,6 +4644,122 @@ func (sh *strictHandler) PutGithubPat(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutGithubPatResponseObject); ok {
 		if err := validResponse.VisitPutGithubPatResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddGithubToken operation middleware
+func (sh *strictHandler) AddGithubToken(w http.ResponseWriter, r *http.Request) {
+	var request AddGithubTokenRequestObject
+
+	var body AddGithubTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddGithubToken(ctx, request.(AddGithubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddGithubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddGithubTokenResponseObject); ok {
+		if err := validResponse.VisitAddGithubTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteGithubToken operation middleware
+func (sh *strictHandler) DeleteGithubToken(w http.ResponseWriter, r *http.Request, id TokenId) {
+	var request DeleteGithubTokenRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteGithubToken(ctx, request.(DeleteGithubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteGithubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteGithubTokenResponseObject); ok {
+		if err := validResponse.VisitDeleteGithubTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameGithubToken operation middleware
+func (sh *strictHandler) RenameGithubToken(w http.ResponseWriter, r *http.Request, id TokenId) {
+	var request RenameGithubTokenRequestObject
+
+	request.Id = id
+
+	var body RenameGithubTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenameGithubToken(ctx, request.(RenameGithubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameGithubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameGithubTokenResponseObject); ok {
+		if err := validResponse.VisitRenameGithubTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckGithubToken operation middleware
+func (sh *strictHandler) CheckGithubToken(w http.ResponseWriter, r *http.Request, id TokenId) {
+	var request CheckGithubTokenRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckGithubToken(ctx, request.(CheckGithubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckGithubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckGithubTokenResponseObject); ok {
+		if err := validResponse.VisitCheckGithubTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4889,177 +5560,202 @@ func (sh *strictHandler) GetTransitions(w http.ResponseWriter, r *http.Request, 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"AQA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
