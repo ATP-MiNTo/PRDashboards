@@ -313,9 +313,12 @@ export function csvCell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
-/** Rows end with CRLF, the last one too. */
+/** The byte order mark that lets Excel read the file as UTF-8. It starts the file, not a cell. */
+export const CSV_BOM = '\uFEFF';
+
+/** A file starts with the byte order mark. Rows end with CRLF, the last one too. */
 export const csv = (lines: readonly (readonly string[])[]): string =>
-  lines.map((cells) => cells.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  CSV_BOM + lines.map((cells) => cells.map(csvCell).join(',')).join('\r\n') + '\r\n';
 
 /** A moment as ISO 8601 in the browser's time zone, with its offset: 2026-11-24T13:00:00+01:00. */
 export function localIso(ms: number): string {

@@ -297,7 +297,8 @@ describe('csvCell', () => {
   ])('%j -> %j', (value, want) => expect(csvCell(value)).toBe(want));
 
   it('ends every row with CRLF', () => {
-    expect(csv([['a', 'b,c'], ['d']])).toBe('a,"b,c"\r\nd\r\n');
+    expect(csv([['a', 'b,c'], ['d']])).toBe('\uFEFFa,"b,c"\r\nd\r\n');
+    expect(csvCell('\uFEFFx')).toBe('\uFEFFx');
   });
 });
 
@@ -328,7 +329,8 @@ describe('the PR CSV', () => {
     ]);
     const lines = out.split('\r\n');
     expect(lines[0]).toBe(
-      'Merged at,Repository,Number,Title,Author,Lines added,Lines removed,Role,Tickets,Source,URL',
+      '\uFEFF' +
+        'Merged at,Repository,Number,Title,Author,Lines added,Lines removed,Role,Tickets,Source,URL',
     );
     expect(lines[1]).toContain(
       `,acme/web,7,"'=HYPERLINK(""x"")",,,,Opened by me,INP-1,dashboard,https://github.com/acme/web/pull/7`,
@@ -338,6 +340,15 @@ describe('the PR CSV', () => {
     );
     expect(lines).toHaveLength(4);
     expect(lines[3]).toBe('');
+  });
+
+  it('starts both files with one byte order mark, Thai titles included', () => {
+    const t = row({ title: 'แก้ไขการเข้าสู่ระบบ' });
+    for (const out of [prsCsv([t]), ticketsCsv([t]), prsCsv([])]) {
+      expect(out.startsWith('\uFEFF')).toBe(true);
+      expect(out.indexOf('\uFEFF', 1)).toBe(-1);
+    }
+    expect(prsCsv([t])).toContain('แก้ไขการเข้าสู่ระบบ');
   });
 
   it('is only the header for no rows', () => {
@@ -364,7 +375,7 @@ describe('the tickets CSV', () => {
       ],
     });
     const lines = ticketsCsv([early, late]).split('\r\n');
-    expect(lines[0]).toBe('Ticket,Status,Outcome,Pull requests,Last merged at');
+    expect(lines[0]).toBe('\uFEFFTicket,Status,Outcome,Pull requests,Last merged at');
     expect(lines).toHaveLength(4);
     const cells = (l: string | undefined) => (l ?? '').split(',');
     // Both tickets last merged together; ties go by key.

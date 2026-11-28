@@ -90,7 +90,8 @@ test("imports the past year, lists it by range and exports the rows as CSV", asy
   );
   const path = await download.path();
   const text = readFileSync(path, "utf8");
-  const lines = text.split("\r\n");
+  expect(text.startsWith("\uFEFF")).toBe(true);
+  const lines = text.slice(1).split("\r\n");
   expect(lines[0]).toBe(
     "Merged at,Repository,Number,Title,Author,Lines added,Lines removed,Role,Tickets,Source,URL",
   );

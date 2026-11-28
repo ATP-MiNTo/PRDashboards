@@ -406,7 +406,9 @@ describe('HistoryView', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Tickets (CSV)' }));
       const [name2, text2] = api.download.mock.calls[1] as [string, string];
       expect(name2).toBe(`prdash-tickets-${r?.fromDay}-to-${r?.toDay}.csv`);
-      expect(text2.startsWith('Ticket,Status,Outcome,Pull requests,Last merged at\r\n')).toBe(true);
+      expect(text2.startsWith('\uFEFFTicket,Status,Outcome,Pull requests,Last merged at\r\n')).toBe(
+        true,
+      );
       expect(text2).toContain('INP-1,Done,moved,acme/web#8,');
     });
 
