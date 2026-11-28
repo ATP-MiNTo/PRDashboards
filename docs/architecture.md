@@ -120,6 +120,8 @@ sequenceDiagram
 
 - One writer (a single-connection pool). Multi-row changes run in one transaction. No per-row loops against the
   database.
+- Notes on pull requests are kept in SQLite (`pr_notes`), outside the snapshot, and are deleted by the refresh that sees
+  the pull request merged or closed ([features/notes.md](features/notes.md)). Writing a note makes no outside call.
 - Tokens and client secrets live only in the encrypted vault (its key in the OS keychain) or the passphrase-protected fallback. Never in SQLite,
   logs or API responses.
 

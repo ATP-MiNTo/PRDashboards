@@ -14,6 +14,8 @@ import {
   dismissRetry,
   getActivity,
   getJiraOptions,
+  getNotes,
+  putNote,
   getRepos,
   putRepos,
   getRules,
@@ -71,6 +73,7 @@ export const keys = {
   merges: ['merges'],
   rules: ['rules'],
   jiraOptions: ['jiraOptions'],
+  notes: ['notes'],
 } as const;
 
 export const useSyncStatus = () =>
@@ -126,6 +129,18 @@ export function useSaveTickets() {
   return useMutation({
     mutationFn: ({ id, links }: { id: string; links: TicketLinks }) => putPrTickets(id, links),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.snapshot }),
+  });
+}
+
+/** The private notes on the open pull requests. The server reads SQLite only, so a fetch makes no outside call. */
+export const useNotes = () => useQuery({ queryKey: keys.notes, queryFn: getNotes });
+
+/** Saves or deletes (empty text) one note. The response holds every note and replaces the cache, so nothing else is fetched. */
+export function useSaveNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) => putNote(id, text),
+    onSuccess: (notes) => client.setQueryData(keys.notes, notes),
   });
 }
 

@@ -124,6 +124,9 @@ describe('api client operations', () => {
     ['getSettings', [], 'GET', '/api/settings', undefined],
     ['getSetup', [], 'GET', '/api/setup', undefined],
     ['getJiraOptions', [], 'GET', '/api/jira/options', undefined],
+    ['getNotes', [], 'GET', '/api/notes', undefined],
+    ['putNote', ['PR/1', 'hello'], 'PUT', '/api/prs/PR%2F1/note', { text: 'hello' }],
+    ['importNotes', [{ a: 'one' }], 'PUT', '/api/notes', { notes: { a: 'one' } }],
     [
       'putRepos',
       [
@@ -162,7 +165,12 @@ describe('api client operations', () => {
     fetchMock.mockResolvedValueOnce(json(session));
     await getSession();
     fetchMock.mockImplementationOnce(async () =>
-      method === 'GET' || name === 'putGithubPat' || name === 'checkAccount' || name === 'putRepos'
+      method === 'GET' ||
+      name === 'putGithubPat' ||
+      name === 'checkAccount' ||
+      name === 'putRepos' ||
+      name === 'putNote' ||
+      name === 'importNotes'
         ? json({})
         : new Response(null, { status: 204 }),
     );

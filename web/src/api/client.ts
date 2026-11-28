@@ -149,6 +149,15 @@ export const getTransitions = (key: string) =>
 export const putPrTickets = (id: string, links: TicketLinks) =>
   send('PUT', `/api/prs/${encodeURIComponent(id)}/tickets`, links);
 
+export type Notes = Schemas['Notes'];
+
+export const getNotes = () => json<Notes>('GET', '/api/notes');
+export const putNote = (id: string, text: string) =>
+  json<Notes>('PUT', `/api/prs/${encodeURIComponent(id)}/note`, { text });
+/** Adds notes kept in this browser by an older version. The server keeps the notes it already has. */
+export const importNotes = (notes: Record<string, string>) =>
+  json<Notes>('PUT', '/api/notes', { notes });
+
 export type MergeMethodName = Schemas['MergeMethodName'];
 export type MethodResolution = Schemas['MethodResolution'];
 export type BranchRule = Schemas['BranchRule'];

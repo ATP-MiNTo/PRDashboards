@@ -1,6 +1,7 @@
-/** Notes on pull requests: plain text kept in this browser only, keyed by the pull request id. */
+/** Notes on pull requests: plain text kept on the server, keyed by the pull request id. */
 
-export const NOTES_KEY = 'prd-notes';
+/** Older versions kept the notes in this `localStorage` key. They are sent to the server once. */
+export const LEGACY_NOTES_KEY = 'prd-notes';
 /** The tooltip of a note shows this many characters. */
 export const NOTE_PREVIEW = 60;
 /** The most a note can hold. */
@@ -10,7 +11,7 @@ export type Notes = Readonly<Record<string, string>>;
 
 export const NO_NOTES: Notes = {};
 
-/** The notes in a stored JSON object. Anything that is not an object of non-empty strings is dropped. */
+/** The notes in a legacy stored JSON object. Anything that is not an object of non-empty strings is dropped. */
 export function parseNotes(raw: string | null): Notes {
   if (raw === null) return NO_NOTES;
   let v: unknown;
@@ -27,19 +28,19 @@ export function parseNotes(raw: string | null): Notes {
   return Object.fromEntries(entries);
 }
 
-/** The notes whose pull request is still listed. An empty list (still loading) prunes nothing. */
-export function pruneNotes(notes: Notes, existing: readonly string[]): Notes {
-  if (existing.length === 0) return notes;
-  const keep = new Set(existing);
-  const entries = Object.entries(notes).filter(([id]) => keep.has(id));
-  return entries.length === Object.keys(notes).length ? notes : Object.fromEntries(entries);
-}
-
-/** The notes with one set. Text that is empty once trimmed removes the note. */
-export function withNote(notes: Notes, id: string, text: string): Notes {
-  const trimmed = text.trim().slice(0, NOTE_MAX);
-  const rest = Object.entries(notes).filter(([k]) => k !== id);
-  return Object.fromEntries(trimmed === '' ? rest : [...rest, [id, trimmed]]);
+/**
+ * The browser notes worth sending to the server: the ones whose pull request is in the snapshot and
+ * that the server has no note for.
+ */
+export function importable(
+  local: Notes,
+  server: Notes,
+  existing: readonly string[],
+): Record<string, string> {
+  const ids = new Set(existing);
+  return Object.fromEntries(
+    Object.entries(local).filter(([id]) => ids.has(id) && !Object.hasOwn(server, id)),
+  );
 }
 
 /** The first characters of a note, for its tooltip. */

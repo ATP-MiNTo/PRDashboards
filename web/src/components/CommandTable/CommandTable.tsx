@@ -25,6 +25,7 @@ import { Sidebar } from '../Shell/Sidebar';
 import { SidebarAccounts } from '../Shell/SidebarAccounts';
 import { useScrolled, useSidebar } from '../Shell/useSidebar';
 import { ToastProvider } from '../Toast/Toast';
+import { useNoteImport } from './useNoteImport';
 import { useSnapshotEvents } from './useSnapshotEvents';
 
 const NO_IDS: string[] = [];
@@ -38,6 +39,7 @@ export function CommandTable() {
   const theme = useTheme(); // keeps the mode on <html> in step with the setting
   const ids = useSnapshot(selectIds).data ?? NO_IDS;
   const prefs = useListPrefs(ids);
+  useNoteImport(ids);
   const { filter, show, terms, hidden, mode, off } = prefs;
   const shown = useSnapshot((s: Snapshot) => showCounts(s, off)).data ?? NO_SHOW_COUNTS;
   const listed =

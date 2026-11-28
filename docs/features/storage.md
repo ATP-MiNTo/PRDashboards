@@ -45,9 +45,9 @@ nonce on every write. The magic differs from `secrets.enc`, so neither file open
 nonce, then the AES-256-GCM ciphertext of a JSON map. The whole header is the additional data.
 Argon2id with time 3, 64 MiB, 4 threads, 32-byte key. A fresh salt and nonce on every write.
 
-SQLite (`<data-dir>/data.db`, [migration 0001](../../server/internal/store/migrations/0001_init.sql); [migration 0002](../../server/internal/store/migrations/0002_merge.sql) adds the `idempotency` table, `pending_retries.pr_id` and `to_status`, and `activity.summary`, see [merge-and-transition.md](merge-and-transition.md); [migration 0004](../../server/internal/store/migrations/0004_approvals.sql) adds `repos.approvals_required` (1 to 10, default 1), see [review-actions.md](review-actions.md); [migration 0005](../../server/internal/store/migrations/0005_repo_prefs.sql) adds `repos.method_inherit` (the repository follows the default method; new repositories start with it) and `repos.delete_branch` (`default`, `yes` or `no`), see [merge-method.md](merge-method.md) and [settings.md](settings.md)):
+SQLite (`<data-dir>/data.db`, [migration 0001](../../server/internal/store/migrations/0001_init.sql); [migration 0002](../../server/internal/store/migrations/0002_merge.sql) adds the `idempotency` table, `pending_retries.pr_id` and `to_status`, and `activity.summary`, see [merge-and-transition.md](merge-and-transition.md); [migration 0004](../../server/internal/store/migrations/0004_approvals.sql) adds `repos.approvals_required` (1 to 10, default 1), see [review-actions.md](review-actions.md); [migration 0005](../../server/internal/store/migrations/0005_repo_prefs.sql) adds `repos.method_inherit` (the repository follows the default method; new repositories start with it) and `repos.delete_branch` (`default`, `yes` or `no`), see [merge-method.md](merge-method.md) and [settings.md](settings.md); [migration 0008](../../server/internal/store/migrations/0008_pr_notes.sql) adds `pr_notes` (private notes on pull requests, deleted when the pull request is merged or closed), see [notes.md](notes.md). Versions 0006 and 0007 are used by other changes, and the loader accepts gaps in the numbering):
 `schema_migrations`, `settings`, `repos`, `repo_branch_rules`, `prs`, `ticket_links`, `sync_rules`,
-`rule_firings`, `activity`, `pending_retries`, `snapshot`, `sessions` (hashed id, created, last
+`rule_firings`, `activity`, `pending_retries`, `snapshot`, `pr_notes`, `sessions` (hashed id, created, last
 issued, expires) and `oauth_states` (hashed state, provider, session key, PKCE verifier, expiry).
 All tables are `STRICT`. Times are Unix seconds.
 
@@ -70,6 +70,7 @@ Server:
 - [server/internal/store/migrate.go](../../server/internal/store/migrate.go): embedded numbered migrations, applied in order, each in a transaction.
 - [server/internal/store/repos.go](../../server/internal/store/repos.go) and [merges.go](../../server/internal/store/merges.go): repo settings, `RecordMerge` and the retry, activity and idempotency queries.
 - [server/internal/store/refresh.go](../../server/internal/store/refresh.go): `SaveRefresh` (one transaction for repos, PRs, links, resolutions and the snapshot), snapshot load and save, user links.
+- [server/internal/store/notes.go](../../server/internal/store/notes.go): `Notes`, `SetNote`, `ImportNotes` ([notes.md](notes.md)).
 - [server/internal/store/settings.go](../../server/internal/store/settings.go): `Settings`, defaults, `GetSettings`, `PutSettings`.
 - [server/internal/store/sessions.go](../../server/internal/store/sessions.go): session rows and `oauth_states` (`InsertOAuthState`, `ConsumeOAuthState`).
 - [server/internal/auth/session.go](../../server/internal/auth/session.go): `Sessions` (write-through cache), `Load`, `RevokeAll`, `LoadOrCreateKey`.

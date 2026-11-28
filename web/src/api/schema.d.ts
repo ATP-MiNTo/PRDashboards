@@ -314,6 +314,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The private notes on the open pull requests
+         * @description Reads stored state only. No GitHub or Jira call, and the notes are not part of the snapshot.
+         */
+        get: operations["getNotes"];
+        /**
+         * Add notes kept in a browser, once
+         * @description Adds the given notes in one transaction. A pull request that already has a note keeps it, and ids that are not open pull requests are skipped. Returns every note. No GitHub or Jira call.
+         */
+        put: operations["importNotes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prs/{id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or delete the private note on a pull request
+         * @description Stores the trimmed text, or deletes the note when the trimmed text is empty. Returns every note, so the client needs no second request. No GitHub or Jira call, no refresh.
+         */
+        put: operations["putPrNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repos": {
         parameters: {
             query?: never;
@@ -618,6 +662,16 @@ export interface components {
         TicketLinks: {
             manual: components["schemas"]["TicketKey"][];
             removed: components["schemas"]["TicketKey"][];
+        };
+        Notes: {
+            /** @description Each note is at most 2000 characters after trimming. The server checks that and answers 422, so the schema has no maxLength. */
+            notes: {
+                [key: string]: string;
+            };
+        };
+        NoteUpdate: {
+            /** @description At most 2000 characters after trimming (422 otherwise). Empty or blank deletes the note. */
+            text: string;
         };
         SyncStatus: {
             running: boolean;
@@ -1559,6 +1613,79 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes by pull request id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
+            };
+        };
+    };
+    importNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Notes"];
+            };
+        };
+        responses: {
+            /** @description The notes by pull request id, as the list gives them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    putPrNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PrId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description The notes by pull request id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notes"];
+                };
             };
             404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];

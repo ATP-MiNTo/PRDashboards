@@ -319,6 +319,65 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/Unprocessable'
+  /api/notes:
+    get:
+      operationId: getNotes
+      summary: The private notes on the open pull requests
+      description: Reads stored state only. No GitHub or Jira call, and the notes are not part of the snapshot.
+      responses:
+        '200':
+          description: The notes by pull request id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
+    put:
+      operationId: importNotes
+      summary: Add notes kept in a browser, once
+      description: >
+        Adds the given notes in one transaction. A pull request that already has a note keeps it, and
+        ids that are not open pull requests are skipped. Returns every note. No GitHub or Jira call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notes'
+      responses:
+        '200':
+          description: The notes by pull request id, as the list gives them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/prs/{id}/note:
+    put:
+      operationId: putPrNote
+      summary: Set or delete the private note on a pull request
+      description: >
+        Stores the trimmed text, or deletes the note when the trimmed text is empty. Returns every
+        note, so the client needs no second request. No GitHub or Jira call, no refresh.
+      parameters:
+        - $ref: '#/components/parameters/PrId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteUpdate'
+      responses:
+        '200':
+          description: The notes by pull request id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notes'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
   /api/repos:
     get:
       operationId: listRepos
@@ -897,6 +956,25 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/TicketKey'
+    Notes:
+      type: object
+      additionalProperties: false
+      required: [notes]
+      properties:
+        notes:
+          type: object
+          maxProperties: 500
+          description: Each note is at most 2000 characters after trimming. The server checks that and answers 422, so the schema has no maxLength.
+          additionalProperties:
+            type: string
+    NoteUpdate:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: At most 2000 characters after trimming (422 otherwise). Empty or blank deletes the note.
     SyncStatus:
       type: object
       additionalProperties: false
