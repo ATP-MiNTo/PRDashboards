@@ -13,6 +13,7 @@ import {
   relativeTime,
   safeLink,
 } from './snapshot';
+import type { SizeBucket } from './size';
 
 describe('links', () => {
   it('builds GitHub URLs from validated parts only', () => {
@@ -138,8 +139,8 @@ describe('filters and groups', () => {
 
   it('drops the pull requests of a repository that is switched off', () => {
     const repo = snap.prs[0]?.repo.id ?? '';
-    expect(groupsOf(snap, 'all', 'everything', [], new Set([repo]))).toEqual([]);
-    expect(groupsOf(snap, 'all', 'everything', [], new Set(['other']))).toHaveLength(3);
+    expect(groupsOf(snap, 'all', { off: new Set([repo]) })).toEqual([]);
+    expect(groupsOf(snap, 'all', { off: new Set(['other']) })).toHaveLength(3);
   });
 });
 
@@ -173,5 +174,43 @@ describe('times', () => {
       checkDuration({ ...base, state: 'running', startedAt: t(-30), completedAt: null }, NOW),
     ).toBe('30s');
     expect(checkDuration({ ...base, startedAt: t(0), completedAt: null }, NOW)).toBeNull();
+  });
+});
+
+describe('groupsOf with a size tab', () => {
+  const member = (id: string, n: number, position: number, lines: number | null) =>
+    pr(id, n, {
+      additions: lines,
+      deletions: lines === null ? null : 0,
+      stack: {
+        id: 'S',
+        position,
+        size: 3,
+        parentId: position === 1 ? null : 'x',
+        parentNumber: null,
+      },
+    });
+  const s = snapshot([
+    pr('solo-small', 1, { additions: 10, deletions: 5 }),
+    pr('solo-large', 2, { additions: 300, deletions: 200 }),
+    pr('solo-unknown', 3, { additions: null, deletions: null }),
+    member('m1', 4, 1, 50),
+    member('m2', 5, 2, 450),
+    member('m3', 6, 3, null),
+  ]);
+  const ids = (size: SizeBucket) => groupsOf(s, 'all', { size }).map((g) => g.ids);
+
+  it('keeps every pull request in All', () => {
+    expect(ids('all').flat()).toHaveLength(6);
+  });
+
+  it('keeps only the matching members of a stack', () => {
+    expect(ids('small')).toEqual([['solo-small'], ['m1']]);
+    expect(ids('large')).toEqual([['solo-large'], ['m2']]);
+    expect(ids('medium')).toEqual([]);
+  });
+
+  it('combines with the tile filter', () => {
+    expect(groupsOf(s, 'stacks', { size: 'large' }).map((g) => g.ids)).toEqual([['m2']]);
   });
 });

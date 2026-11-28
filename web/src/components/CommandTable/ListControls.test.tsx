@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SnapshotPr } from '@/api/client';
 import { pr, snapshot, ticket } from '@/test-fixtures';
@@ -436,6 +436,62 @@ describe('search', () => {
     expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Showing 1 to 10 of 12')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Showing/ })).toHaveTextContent('Showing12');
+  });
+});
+
+describe('size tabs', () => {
+  const sized = () =>
+    many(25).map((p, i) => ({
+      ...p,
+      additions: i < 15 ? 20 : i < 20 ? 150 : 500,
+      deletions: 0,
+    }));
+  const tab = (name: string) => screen.getByRole('button', { name });
+
+  it('counts each size and filters the list and the stat tiles when one is chosen', async () => {
+    load(sized());
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    expect(tab('All 25')).toHaveAttribute('aria-pressed', 'true');
+    expect(tab('Small 15')).toHaveAttribute('aria-pressed', 'false');
+    expect(tab('Medium 5')).toBeInTheDocument();
+    expect(tab('Large 5')).toBeInTheDocument();
+    fireEvent.click(tab('Large 5'));
+    expect(rowOrder()).toHaveLength(5);
+    expect(tab('Large 5')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Showing/ })).toHaveTextContent('Showing5');
+    // The counts ignore the size tab itself.
+    expect(tab('Small 15')).toBeInTheDocument();
+    fireEvent.click(tab('All 25'));
+    expect(rowOrder()).toHaveLength(10);
+  });
+
+  it('remembers the tab, and ignores a stored value that is not a size', async () => {
+    load(sized());
+    const first = renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    fireEvent.click(tab('Medium 5'));
+    expect(localStorage.getItem('prd-size')).toBe('medium');
+    first.unmount();
+    renderWithClient(<CommandTable />);
+    await screen.findByRole('button', { name: 'Medium 5' });
+    expect(tab('Medium 5')).toHaveAttribute('aria-pressed', 'true');
+    expect(rowOrder()).toHaveLength(5);
+    localStorage.setItem('prd-size', 'huge');
+    cleanup();
+    renderWithClient(<CommandTable />);
+    await screen.findByRole('button', { name: 'All 25' });
+    expect(tab('All 25')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('goes back to the first page when it changes', async () => {
+    load(sized());
+    renderWithClient(<CommandTable />);
+    await screen.findByText('Item 25');
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3' }));
+    fireEvent.click(tab('Small 15'));
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Showing 1 to 10 of 15')).toBeInTheDocument();
   });
 });
 

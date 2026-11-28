@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { SnapshotPr } from '@/api/client';
 import { pr, snapshot } from '@/test-fixtures';
 import { groupsOf } from './snapshot';
-import { inShow, isShowMode, rolesOf, roleKind, showCounts, type Role } from './show';
+import {
+  inShow,
+  isShowMode,
+  rolesOf,
+  roleKind,
+  showCounts,
+  type Role,
+  type ShowMode,
+} from './show';
 
 const withRoles = (id: string, roles: Role[]) => pr(id, 1, { roles });
 
@@ -93,8 +101,7 @@ describe('groupsOf with a Show mode', () => {
     withRoles('o', ['authored']),
     withRoles('b', ['assigned', 'authored']),
   ]);
-  const ids = (mode: Parameters<typeof groupsOf>[2]) =>
-    groupsOf(s, 'all', mode).flatMap((g) => g.ids);
+  const ids = (mode: ShowMode) => groupsOf(s, 'all', { show: mode }).flatMap((g) => g.ids);
 
   it('keeps the pull requests of the mode, in snapshot order', () => {
     expect(ids('everything')).toEqual(['a', 'o', 'b']);
@@ -112,11 +119,9 @@ describe('groupsOf with a Show mode', () => {
         roles,
         stack: { id: 's1', position: n, size: 2, parentId: null, parentNumber: null },
       });
-    const g = groupsOf(
-      snapshot([stack(1, ['assigned']), stack(2, ['authored'])]),
-      'all',
-      'authored',
-    );
+    const g = groupsOf(snapshot([stack(1, ['assigned']), stack(2, ['authored'])]), 'all', {
+      show: 'authored',
+    });
     expect(g).toEqual([{ key: 's1', ids: ['s2'], stacked: true }]);
   });
 });

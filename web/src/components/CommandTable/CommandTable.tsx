@@ -25,12 +25,15 @@ import { Sidebar } from '../Shell/Sidebar';
 import { SidebarAccounts } from '../Shell/SidebarAccounts';
 import { useScrolled, useSidebar } from '../Shell/useSidebar';
 import { ToastProvider } from '../Toast/Toast';
+import { sizeCounts } from '@/lib/view';
+import { SizeTabs } from '../Toolbar/SizeTabs';
 import { useNoteImport } from './useNoteImport';
 import { useSnapshotEvents } from './useSnapshotEvents';
 
 const NO_IDS: string[] = [];
 const selectIds = (s: Snapshot) => s.prs.map((p) => p.id);
 const HISTORY_TITLE = 'PRDashboards · History';
+const NO_SIZE_COUNTS = { all: 0, small: 0, medium: 0, large: 0 };
 const NO_SHOW_COUNTS = { everything: 0, assigned: 0, authored: 0 };
 
 export function CommandTable() {
@@ -40,7 +43,7 @@ export function CommandTable() {
   const ids = useSnapshot(selectIds).data ?? NO_IDS;
   const prefs = useListPrefs(ids);
   useNoteImport(ids);
-  const { filter, show, terms, hidden, mode, off } = prefs;
+  const { filter, show, terms, hidden, mode, off, size } = prefs;
   const shown = useSnapshot((s: Snapshot) => showCounts(s, off)).data ?? NO_SHOW_COUNTS;
   const listed =
     useSnapshot((s: Snapshot) => s.prs.filter((p) => !off.has(p.repo.id)).map((p) => p.id)).data ??
@@ -53,9 +56,10 @@ export function CommandTable() {
   const burger = useRef<HTMLButtonElement>(null);
   useSnapshotEvents();
   const view = useMemo(
-    () => ({ filter, show, terms, hidden, mode, off }),
-    [filter, show, terms, hidden, mode, off],
+    () => ({ filter, show, terms, hidden, mode, off, size }),
+    [filter, show, terms, hidden, mode, off, size],
   );
+  const sizes = useSnapshot((s: Snapshot) => sizeCounts(s, view)).data ?? NO_SIZE_COUNTS;
   // The History view replaces the list with a cross-fade of the whole page (0.9s).
   const toggleHistory = () =>
     crossfade(document, () => flushSync(() => setHistory((h) => !h)), reducedMotion());
@@ -105,6 +109,7 @@ export function CommandTable() {
                 ) : (
                   <>
                     <StatStrip view={view} onFilter={prefs.setFilter} />
+                    <SizeTabs value={size} onChange={prefs.setSize} counts={sizes} />
                     <Toolbar
                       sort={prefs.sort}
                       reversed={prefs.reversed}
