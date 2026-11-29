@@ -6,6 +6,14 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.7.1] - 2026-11-29
+
+### Added
+
+- A plan for shipping prdash as a Windows .exe: [docs/plans/windows-exe-build.md](docs/plans/windows-exe-build.md) lists
+  the Windows readiness findings, the steps (one small PR each), the release workflow, the code signing decision and
+  a manual verification checklist. Docs only; no code changed.
+
 ## [2.7.0] - 2026-11-28
 
 ### Added

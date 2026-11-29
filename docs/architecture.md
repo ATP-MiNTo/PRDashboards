@@ -185,3 +185,6 @@ sequenceDiagram
 
 Each doc is added, from the template in [features/README.md](features/README.md), in the PR that
 builds the feature. Every feature of v1 is built.
+
+Plans for work that is not built yet live in `plans/`, for example
+[plans/windows-exe-build.md](plans/windows-exe-build.md).
