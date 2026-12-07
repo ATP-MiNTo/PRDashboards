@@ -1,0 +1,13 @@
+{
+  "protocol": 1,
+  "id": "prdash",
+  "name": "PR Dashboards",
+  "branch": "main",
+  "start": {
+    "unix": ["bash", "scripts/start.sh"],
+    "windows": ["cmd", "/c", "scripts\\start.cmd"]
+  },
+  "health": "/",
+  "requires": { "go": ">=1.26", "node": ">=22", "pnpm": ">=10" },
+  "port": 4317
+}
