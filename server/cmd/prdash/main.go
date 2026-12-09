@@ -41,6 +41,7 @@ func main() {
 		rand:    rand.Reader,
 		version: version,
 		prompt:  secrets.TerminalPrompter(os.Stdin, os.Stderr),
+		getenv:  os.Getenv,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "prdash:", err)

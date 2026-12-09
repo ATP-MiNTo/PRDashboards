@@ -6,6 +6,25 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.8.0] - 2026-12-09
+
+### Added
+
+- Notifications through the HomeBase hub. When HomeBase starts the app with `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN`
+  (plain `http` on loopback), the app tells other apps on the computer when a pull request merges (`pr.merged`), a
+  Jira ticket is moved by the merge panel, a retry or a status sync rule (`ticket.moved`), a new pull request appears
+  (`pr.new`) and a check turns failing (`ci.failed`). The first snapshot, a reconnect and a partial GitHub read send
+  nothing, a merge made here is sent once even though the poller sees it later, and more than 10 messages of a type
+  in one refresh become 10 and one "and N more". Sending is queued (256 messages, one worker), never blocks a refresh,
+  a merge or a transition, and honours the hub's `Retry-After` once. Without the variables nothing changes.
+- A Notifications block in Settings, shown only when the hub is on: a main destination and, per message type, Main,
+  Custom (the apps that take that type) or Off, saved at once. The apps come from the server, which keeps the hub's
+  list for 30 seconds; the page never calls the hub and never polls.
+- `GET` and `PUT /api/notifications` and `GET /api/notifications/receivers`, stored under the settings key
+  `notifications.routes`. The hub token stays in memory: it is never stored, logged or sent to the browser.
+- The `homebase` package and the `HomeBase` provider of `netguard`, which opens exactly the one loopback address of
+  the hub and nothing else. Docs: [docs/features/homebase-notifications.md](docs/features/homebase-notifications.md).
+
 ## [2.7.1] - 2026-11-29
 
 ### Added

@@ -62,6 +62,8 @@ type Config struct {
 	Reviewer Reviewer
 	Jira     Jira
 	Accounts Accounts
+	// Notifications is the HomeBase notification service; nil means it is off.
+	Notifications Notifications
 	// Events serves GET /events, the server-sent events stream.
 	Events http.Handler
 	// Web is the exported UI. It may be empty when the UI has not been built.

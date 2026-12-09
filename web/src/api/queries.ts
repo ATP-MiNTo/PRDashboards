@@ -19,6 +19,9 @@ import {
   getActivity,
   getJiraOptions,
   getNotes,
+  getNotifications,
+  getNotificationReceivers,
+  putNotifications,
   getHistory,
   getHistoryImport,
   startHistoryImport,
@@ -49,6 +52,7 @@ import {
   revokeAllSessions,
   type ApproveRequest,
   type ClientCredentials,
+  type NotificationRoutes,
   type ReadyRequest,
   type RequestChangesRequest,
   type MergeRequest,
@@ -84,6 +88,8 @@ export const keys = {
   rules: ['rules'],
   jiraOptions: ['jiraOptions'],
   notes: ['notes'],
+  notifications: ['notifications'],
+  notificationReceivers: ['notificationReceivers'],
 } as const;
 
 export const useSyncStatus = () =>
@@ -95,6 +101,24 @@ export const useSyncStatus = () =>
 export const useSession = () => useQuery({ queryKey: keys.session, queryFn: getSession });
 export const useAccounts = () => useQuery({ queryKey: keys.accounts, queryFn: getAccounts });
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: getSettings });
+/** Whether HomeBase notifications are on, and the routes. A local read: the server makes no outside call for it. */
+export const useNotifications = () =>
+  useQuery({ queryKey: keys.notifications, queryFn: getNotifications });
+/**
+ * The apps that can receive messages. Asked only while the Notifications section is shown, never on a
+ * timer: the server keeps the hub's answer for 30 seconds, and so does this cache.
+ */
+export const useNotificationReceivers = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.notificationReceivers,
+    queryFn: getNotificationReceivers,
+    enabled,
+    staleTime: 30_000,
+  });
+/** The receivers are not refetched: saving routes changes nothing about who can receive. */
+export const useSaveNotifications = () =>
+  useAction((routes: NotificationRoutes) => putNotifications(routes), [keys.notifications]);
+
 export const useSetup = () => useQuery({ queryKey: keys.setup, queryFn: getSetup });
 
 type QueryKey = readonly string[];

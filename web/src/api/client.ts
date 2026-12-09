@@ -268,3 +268,17 @@ export const requestChangesPr = (id: string, body: RequestChangesRequest) =>
 /** Marks a draft ready for review. Also refuses with `not_draft`. */
 export const markPrReady = (id: string, body: ReadyRequest) =>
   json<ReviewResult>('POST', `/api/prs/${encodeURIComponent(id)}/ready`, body);
+
+export type NotificationRoutes = Schemas['NotificationRoutes'];
+export type NotificationRoute = Schemas['NotificationRoute'];
+export type NotificationsState = Schemas['NotificationsState'];
+export type NotificationReceiver = Schemas['NotificationReceiver'];
+
+/** Whether the HomeBase hub is on, and the routes (always returned, so they are never lost while it is off). */
+export const getNotifications = () => json<NotificationsState>('GET', '/api/notifications');
+/** 409 `homebase_disabled` when the hub is off. */
+export const putNotifications = (routes: NotificationRoutes) =>
+  json<NotificationRoutes>('PUT', '/api/notifications', routes);
+/** One list for every message type; the server keeps it for 30 seconds. 502 `homebase_unreachable` when the hub does not answer. */
+export const getNotificationReceivers = () =>
+  json<Schemas['NotificationReceivers']>('GET', '/api/notifications/receivers');

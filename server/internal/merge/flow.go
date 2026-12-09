@@ -15,6 +15,7 @@ import (
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/auth"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/events"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/homebase"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/jira"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/store"
 )
@@ -39,8 +40,10 @@ type Config struct {
 	// in Jira, which the refresh looks up again; none when no ticket moved.
 	Refresh   func(movedTickets []string)
 	Publisher Publisher
-	Log       *slog.Logger
-	Clock     func() time.Time
+	// Notifier gets the events of a merge for the HomeBase hub; nil means notifications are off.
+	Notifier Notifier
+	Log      *slog.Logger
+	Clock    func() time.Time
 }
 
 type flight struct {
@@ -233,8 +236,25 @@ func (s *Service) run(ctx context.Context, req Request) (Result, error) {
 	if s.cfg.Publisher != nil {
 		_ = s.cfg.Publisher.Publish(events.Activity, map[string]string{"pr": req.PRID})
 	}
+	s.notifyMerged(pr, res)
 	s.cfg.Refresh(keys)
 	return res, nil
+}
+
+// notifyMerged announces a merge that happened and the tickets it moved, in one call. The merged
+// event has the pull request id as its key, so the poller finding the same merge later sends nothing
+// more.
+func (s *Service) notifyMerged(pr github.PR, res Result) {
+	if s.cfg.Notifier == nil {
+		return
+	}
+	events := []homebase.Event{homebase.MergedEvent(pr.ID, pr.Repo.NameWithOwner, pr.Number, pr.Title, "dashboard", string(res.Method))}
+	for _, st := range res.Steps {
+		if st.Kind == StepTransition && st.State == StateOK {
+			events = append(events, homebase.MovedEvent(st.Ticket, st.ToStatus, "dashboard", "from the merge panel", "", pr.ID))
+		}
+	}
+	s.cfg.Notifier.Notify(events...)
 }
 
 // queued is the outcome of a pull request that GitHub put in a merge queue. Nothing is merged, so no
@@ -550,6 +570,9 @@ func (s *Service) Retry(ctx context.Context, id int64) (Step, error) {
 	}
 	if s.cfg.Publisher != nil {
 		_ = s.cfg.Publisher.Publish(events.Activity, map[string]string{"pr": row.PRID})
+	}
+	if s.cfg.Notifier != nil && o.step.State == StateOK {
+		s.cfg.Notifier.Notify(homebase.MovedEvent(o.step.Ticket, o.step.ToStatus, "dashboard", "by a retry", "", row.PRID))
 	}
 	s.cfg.Refresh([]string{row.TicketKey})
 	return o.step, nil

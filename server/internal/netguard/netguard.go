@@ -23,6 +23,8 @@ type Provider string
 const (
 	GitHub    Provider = "github"
 	Atlassian Provider = "atlassian"
+	// HomeBase is the local notification hub, one loopback address opened at start (AllowHub).
+	HomeBase Provider = "homebase"
 )
 
 const (
@@ -52,7 +54,7 @@ type Guard struct {
 	sems map[Provider]chan struct{}
 
 	mu    sync.RWMutex
-	extra map[string]Provider // exact host:port allowed over plain http, filled by the e2e build only
+	extra map[string]Provider // exact host:port allowed over plain http: the hub (AllowHub) and, in the e2e build, the fakes
 }
 
 // New returns a guard over a transport with TLS 1.2 as the minimum version, a 10 s dial timeout
@@ -68,7 +70,7 @@ func New() *Guard {
 
 func newGuard(base http.RoundTripper) *Guard {
 	g := &Guard{base: base, sems: map[Provider]chan struct{}{}, extra: map[string]Provider{}}
-	for _, p := range []Provider{GitHub, Atlassian} {
+	for _, p := range []Provider{GitHub, Atlassian, HomeBase} {
 		g.sems[p] = make(chan struct{}, MaxConcurrent)
 	}
 	return g
@@ -139,4 +141,31 @@ func (b *releaseBody) Close() error {
 	err := b.ReadCloser.Close()
 	b.once.Do(b.release)
 	return err
+}
+
+// ErrHubNotLoopback is returned by AllowHub for an address that is not loopback with a port.
+var ErrHubNotLoopback = errors.New("hub address must be a loopback host and port")
+
+// AllowHub opens exactly one address, hostPort (for example "127.0.0.1:4300"), over plain http for
+// the HomeBase provider. Only loopback is accepted (localhost, 127.0.0.0/8 or ::1, with a port); any
+// other address is refused and loopback in general stays closed. Redirects to any other address
+// fail like everywhere else.
+func (g *Guard) AllowHub(hostPort string) error {
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil || port == "" || !LoopbackHost(host) {
+		return ErrHubNotLoopback
+	}
+	g.mu.Lock()
+	g.extra[strings.ToLower(hostPort)] = HomeBase
+	g.mu.Unlock()
+	return nil
+}
+
+// LoopbackHost says whether host is localhost or a loopback address (127.0.0.0/8, ::1).
+func LoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

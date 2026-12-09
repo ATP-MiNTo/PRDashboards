@@ -928,6 +928,62 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Unprocessable'
+  /api/notifications:
+    get:
+      operationId: getNotifications
+      summary: Whether HomeBase notifications are on, and where each kind of message goes
+      description: >
+        enabled is true only when HomeBase started the app with a hub address and token. The routes are
+        always returned, from stored state. No outside call.
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsState'
+    put:
+      operationId: putNotifications
+      summary: Replace the notification routes
+      description: >
+        Stores the routes under one settings key and applies them to the next message. Ids of apps that
+        are not receivers now are kept. 409 homebase_disabled when notifications are off.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRoutes'
+      responses:
+        '200':
+          description: The saved routes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationRoutes'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /api/notifications/receivers:
+    get:
+      operationId: getNotificationReceivers
+      summary: The apps that can receive messages from this app
+      description: >
+        One list for every message type, kept on the server for 30 seconds. The browser filters it by
+        accepts. 409 homebase_disabled when notifications are off, 502 homebase_unreachable when the hub
+        does not answer.
+      responses:
+        '200':
+          description: The receivers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationReceivers'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
   /api/activity:
     get:
       operationId: getActivity
@@ -1038,6 +1094,85 @@ components:
             type: string
             minLength: 1
             maxLength: 100
+    NotificationId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z0-9]+(?:[.-][a-z0-9]+)*$'
+    NotificationRoute:
+      type: object
+      additionalProperties: false
+      required: [mode, to]
+      properties:
+        mode:
+          type: string
+          enum: [main, custom, 'off']
+          description: main sends to the main destination, custom to the apps in to, off sends nothing.
+        to:
+          type: array
+          maxItems: 32
+          uniqueItems: true
+          description: The apps used in mode custom. Kept when the mode changes.
+          items:
+            $ref: '#/components/schemas/NotificationId'
+    NotificationRoutes:
+      type: object
+      additionalProperties: false
+      required: [main, types]
+      properties:
+        main:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 64
+          pattern: '^[a-z0-9]+(?:[.-][a-z0-9]+)*$'
+          description: The app that gets the types in mode main. Null when none is chosen.
+        types:
+          type: object
+          additionalProperties: false
+          required: [pr.merged, ticket.moved, pr.new, ci.failed]
+          properties:
+            pr.merged:
+              $ref: '#/components/schemas/NotificationRoute'
+            ticket.moved:
+              $ref: '#/components/schemas/NotificationRoute'
+            pr.new:
+              $ref: '#/components/schemas/NotificationRoute'
+            ci.failed:
+              $ref: '#/components/schemas/NotificationRoute'
+    NotificationsState:
+      type: object
+      additionalProperties: false
+      required: [enabled, routes]
+      properties:
+        enabled:
+          type: boolean
+        routes:
+          $ref: '#/components/schemas/NotificationRoutes'
+    NotificationReceiver:
+      type: object
+      additionalProperties: false
+      required: [id, name, accepts, running]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        accepts:
+          type: array
+          items:
+            type: string
+        running:
+          type: boolean
+    NotificationReceivers:
+      type: object
+      additionalProperties: false
+      required: [receivers]
+      properties:
+        receivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationReceiver'
     ClientCredentials:
       type: object
       additionalProperties: false
@@ -2531,7 +2666,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Conflict:
-      description: The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate or token_name_taken).
+      description: The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken or homebase_disabled).
       content:
         application/problem+json:
           schema:
@@ -2569,7 +2704,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     BadGateway:
-      description: GitHub or Atlassian failed or refused (oauth_exchange_failed, upstream_error, org_blocked).
+      description: GitHub, Atlassian or the HomeBase hub failed or refused (oauth_exchange_failed, upstream_error, org_blocked, homebase_unreachable).
       content:
         application/problem+json:
           schema:

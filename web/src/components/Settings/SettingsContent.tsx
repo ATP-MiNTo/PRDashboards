@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useSaveSettings, useSettings } from '@/api/queries';
+import { useNotifications, useSaveSettings, useSettings } from '@/api/queries';
 import type { Settings } from '@/api/client';
-import { POLLING_STEPS, pollingLabel, stepPolling } from '@/lib/polling';
+import { POLL_SAVE_MS, POLLING_STEPS, pollingLabel, stepPolling } from '@/lib/polling';
+import { NotificationsSection } from './NotificationsSection';
 import { RepositoriesSection } from './RepositoriesSection';
 import styles from './Settings.module.css';
 
-/** How long after the last step the new intervals are saved, so a flick of the wheel is one request. */
-export const POLL_SAVE_MS = 500;
 /** A wheel turns the field at most this often, so a trackpad does not run through every value at once. */
 const WHEEL_STEP_MS = 120;
 
@@ -138,8 +137,8 @@ function PollingSection({ onOpenRules }: { onOpenRules: () => void }) {
 }
 
 /**
- * The Settings sections, shown in the left sidebar: the repositories and the polling with the button
- * for the status sync rules. The theme is the sun and moon button in the header. The rules, the repository settings and the accounts open in their own dialogs.
+ * The Settings sections, shown in the left sidebar: the repositories, the polling with the button
+ * for the status sync rules, and, when HomeBase runs this app, the notifications. The theme is the sun and moon button in the header. The rules, the repository settings and the accounts open in their own dialogs.
  */
 export function SettingsContent({
   onOpenRules,
@@ -151,10 +150,13 @@ export function SettingsContent({
   off: ReadonlySet<string>;
   onOff: (next: Set<string>) => void;
 }) {
+  // The section exists only when HomeBase started this app with a notification hub.
+  const notifications = useNotifications().data;
   return (
     <div className={styles.body}>
       <RepositoriesSection off={off} onOff={onOff} />
       <PollingSection onOpenRules={onOpenRules} />
+      {notifications?.enabled && <NotificationsSection routes={notifications.routes} />}
     </div>
   );
 }

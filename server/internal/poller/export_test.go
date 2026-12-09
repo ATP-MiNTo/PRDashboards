@@ -22,3 +22,11 @@ var RateLimitUsage = rateLimitUsage
 
 // Idle waits for the refreshes that are running.
 func (p *Poller) Idle() { p.flights.Wait() }
+
+// The pure parts of the notification events.
+var (
+	DiffEvents   = diffEvents
+	Diffable     = diffable
+	MergedEvents = mergedEvents
+	MovedEvents  = movedEvents
+)

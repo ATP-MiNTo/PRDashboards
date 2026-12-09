@@ -693,6 +693,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether HomeBase notifications are on, and where each kind of message goes
+         * @description enabled is true only when HomeBase started the app with a hub address and token. The routes are always returned, from stored state. No outside call.
+         */
+        get: operations["getNotifications"];
+        /**
+         * Replace the notification routes
+         * @description Stores the routes under one settings key and applies them to the next message. Ids of apps that are not receivers now are kept. 409 homebase_disabled when notifications are off.
+         */
+        put: operations["putNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/receivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The apps that can receive messages from this app
+         * @description One list for every message type, kept on the server for 30 seconds. The browser filters it by accepts. 409 homebase_disabled when notifications are off, 502 homebase_unreachable when the hub does not answer.
+         */
+        get: operations["getNotificationReceivers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity": {
         parameters: {
             query?: never;
@@ -745,6 +789,39 @@ export interface components {
             jiraSiteId: string | null;
             /** @description Jira statuses whose tickets no status sync rule ever moves. Compared without regard to case. Defaults to ["Done"]. */
             excludedStatuses: string[];
+        };
+        NotificationId: string;
+        NotificationRoute: {
+            /**
+             * @description main sends to the main destination, custom to the apps in to, off sends nothing.
+             * @enum {string}
+             */
+            mode: "main" | "custom" | "off";
+            /** @description The apps used in mode custom. Kept when the mode changes. */
+            to: components["schemas"]["NotificationId"][];
+        };
+        NotificationRoutes: {
+            /** @description The app that gets the types in mode main. Null when none is chosen. */
+            main: string | null;
+            types: {
+                "pr.merged": components["schemas"]["NotificationRoute"];
+                "ticket.moved": components["schemas"]["NotificationRoute"];
+                "pr.new": components["schemas"]["NotificationRoute"];
+                "ci.failed": components["schemas"]["NotificationRoute"];
+            };
+        };
+        NotificationsState: {
+            enabled: boolean;
+            routes: components["schemas"]["NotificationRoutes"];
+        };
+        NotificationReceiver: {
+            id: string;
+            name: string;
+            accepts: string[];
+            running: boolean;
+        };
+        NotificationReceivers: {
+            receivers: components["schemas"]["NotificationReceiver"][];
         };
         ClientCredentials: {
             clientId: string;
@@ -1375,7 +1452,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate or token_name_taken). */
+        /** @description The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken or homebase_disabled). */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -1429,7 +1506,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description GitHub or Atlassian failed or refused (oauth_exchange_failed, upstream_error, org_blocked). */
+        /** @description GitHub, Atlassian or the HomeBase hub failed or refused (oauth_exchange_failed, upstream_error, org_blocked, homebase_unreachable). */
         BadGateway: {
             headers: {
                 [name: string]: unknown;
@@ -2512,6 +2589,74 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    getNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsState"];
+                };
+            };
+        };
+    };
+    putNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationRoutes"];
+            };
+        };
+        responses: {
+            /** @description The saved routes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationRoutes"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getNotificationReceivers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receivers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReceivers"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
         };
     };
     getActivity: {

@@ -239,3 +239,85 @@ func TestLoopbackIsDeniedByDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowHubOpensOnlyThatLoopbackAddress(t *testing.T) {
+	ft := &fakeTransport{}
+	g := newGuard(ft)
+	if err := g.AllowHub("127.0.0.1:4300"); err != nil {
+		t.Fatal(err)
+	}
+	c := g.Client()
+	resp, err := get(t, c, "http://127.0.0.1:4300/hub/v1/receivers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	for _, u := range []string{
+		"http://127.0.0.1:4301/hub/v1/receivers", // another port
+		"http://127.0.0.2:4300/x",                // another loopback address
+		"http://localhost:4300/x",                // another name
+		"https://127.0.0.1:4300/x",               // not http
+		"http://[::1]:4300/x",
+		"http://192.168.0.2:4300/x",
+		"http://example.com:4300/x",
+	} {
+		if _, err := get(t, c, u); !errors.Is(err, ErrHostNotAllowed) {
+			t.Errorf("%s: got %v", u, err)
+		}
+	}
+	if len(ft.seen) != 1 {
+		t.Fatalf("transport saw %v", ft.seen)
+	}
+}
+
+func TestAllowHubRefusesAnythingButLoopbackWithAPort(t *testing.T) {
+	g := newGuard(&fakeTransport{})
+	for _, hp := range []string{"example.com:4300", "192.168.1.5:4300", "0.0.0.0:4300", "10.0.0.1:80", "127.0.0.1", "127.0.0.1:", "", "http://127.0.0.1:4300", "localhost.evil.example:4300"} {
+		if err := g.AllowHub(hp); !errors.Is(err, ErrHubNotLoopback) {
+			t.Errorf("AllowHub(%q) = %v", hp, err)
+		}
+	}
+	if len(g.extra) != 0 {
+		t.Fatalf("a refused address was added: %v", g.extra)
+	}
+	for _, hp := range []string{"localhost:4300", "[::1]:4300", "127.0.0.1:4300"} {
+		if err := g.AllowHub(hp); err != nil {
+			t.Errorf("AllowHub(%q) = %v", hp, err)
+		}
+	}
+}
+
+func TestHubHasItsOwnConcurrencySlot(t *testing.T) {
+	ft := &fakeTransport{hold: make(chan struct{})}
+	g := newGuard(ft)
+	if err := g.AllowHub("127.0.0.1:4300"); err != nil {
+		t.Fatal(err)
+	}
+	c := g.Client()
+	var wg sync.WaitGroup
+	for range MaxConcurrent {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if resp, err := get(t, c, "https://api.github.com/x"); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	for ft.current.Load() < MaxConcurrent {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan struct{})
+	go func() {
+		if resp, err := get(t, c, "http://127.0.0.1:4300/hub/v1/receivers"); err == nil {
+			_ = resp.Body.Close()
+		}
+		close(done)
+	}()
+	for ft.current.Load() < MaxConcurrent+1 {
+		time.Sleep(time.Millisecond)
+	}
+	close(ft.hold)
+	wg.Wait()
+	<-done
+}
