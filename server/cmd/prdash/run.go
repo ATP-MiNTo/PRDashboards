@@ -47,7 +47,7 @@ type env struct {
 // Environment variables HomeBase sets for an app it runs ("notifications protocol", v1).
 const (
 	envHubURL   = "HOMEBASE_HUB_URL"
-	envHubToken = "HOMEBASE_HUB_TOKEN"
+	envHubToken = "HOMEBASE_HUB_TOKEN" //nolint:gosec // the name of the variable, not a credential
 )
 
 // hubFromEnv returns the hub client when both variables are set and the address is plain http on a

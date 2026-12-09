@@ -73,9 +73,9 @@ func cleanBody(s string) string {
 	return cut(strings.TrimSpace(s), MaxBody)
 }
 
-// Cap keeps at most max events of each type, in order, and adds one summary event ("and N more")
+// Cap keeps at most limit events of each type, in order, and adds one summary event ("and N more")
 // per type that had more, after the others. Types keep the order of their first event.
-func Cap(events []Event, max int) []Event {
+func Cap(events []Event, limit int) []Event {
 	counts := map[string]int{}
 	var order []string
 	out := make([]Event, 0, len(events))
@@ -84,12 +84,12 @@ func Cap(events []Event, max int) []Event {
 			order = append(order, e.Type)
 		}
 		counts[e.Type]++
-		if counts[e.Type] <= max {
+		if counts[e.Type] <= limit {
 			out = append(out, e)
 		}
 	}
 	for _, t := range order {
-		if extra := counts[t] - max; extra > 0 {
+		if extra := counts[t] - limit; extra > 0 {
 			out = append(out, Event{
 				Type:  t,
 				Title: fmt.Sprintf("and %d more", extra),
