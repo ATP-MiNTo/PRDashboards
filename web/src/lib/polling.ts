@@ -3,6 +3,8 @@
  * api/openapi.yaml) accepts any multiple of 15 from 30 to 3600. The design steps by 15 seconds
  * from 30 to 300, and the field keeps two long steps after that, 15 minutes and 1 hour.
  */
+/** How long after the last change a settings block saves, so a flick of the wheel or a few quick clicks are one request. */
+export const POLL_SAVE_MS = 500;
 export const POLLING_MIN = 30;
 export const POLLING_MAX = 3600;
 

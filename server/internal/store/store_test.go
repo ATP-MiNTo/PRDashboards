@@ -403,3 +403,35 @@ func TestWriteRollsBack(t *testing.T) {
 		t.Fatal("rolled back write persisted")
 	}
 }
+
+func TestNotificationRoutesRoundTripAndStaySeparateFromSettings(t *testing.T) {
+	s, _, _ := open(t)
+	ctx := context.Background()
+	if raw, err := s.NotificationRoutes(ctx); err != nil || raw != nil {
+		t.Fatalf("never saved: %q, %v", raw, err)
+	}
+	want := `{"main":"illusion","types":{"pr.new":{"mode":"custom","to":["a"]}}}`
+	if err := s.SaveNotificationRoutes(ctx, []byte(want)); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := s.NotificationRoutes(ctx); err != nil || string(raw) != want {
+		t.Fatalf("read back %q, %v", raw, err)
+	}
+	next := `{"main":null,"types":{}}`
+	if err := s.SaveNotificationRoutes(ctx, []byte(next)); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := s.NotificationRoutes(ctx); string(raw) != next {
+		t.Fatalf("overwrite: %q", raw)
+	}
+	// the key is not part of Settings: saving settings keeps it, and reading settings ignores it
+	if err := s.PutSettings(ctx, store.DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetSettings(ctx); err != nil || !reflect.DeepEqual(got, store.DefaultSettings()) {
+		t.Fatalf("settings = %+v, %v", got, err)
+	}
+	if raw, _ := s.NotificationRoutes(ctx); string(raw) != next {
+		t.Fatalf("PutSettings changed the routes: %q", raw)
+	}
+}

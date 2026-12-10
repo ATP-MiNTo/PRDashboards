@@ -20,6 +20,9 @@ const api = vi.hoisted(() => ({
   revokeAllSessions: vi.fn(),
   retryTransition: vi.fn(),
   dismissRetry: vi.fn(),
+  getNotifications: vi.fn(),
+  getNotificationReceivers: vi.fn(),
+  putNotifications: vi.fn(),
 }));
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -56,6 +59,7 @@ beforeEach(() => {
   api.getRetries.mockResolvedValue({ retries: [] });
   api.getRules.mockResolvedValue({ rules: [] });
   api.getJiraOptions.mockResolvedValue({ statuses: [], projects: [] });
+  api.getNotifications.mockResolvedValue({ enabled: false, routes: { main: null, types: {} } });
 });
 
 const show = (onOpenRules: () => void = () => {}) =>

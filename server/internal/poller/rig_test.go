@@ -371,6 +371,8 @@ type rig struct {
 	accounts *fakeAccounts
 	events   *recorder
 	clock    *testutil.Clock
+	// notifier is given to the poller newPoller builds; nil means notifications are off.
+	notifier poller.Notifier
 }
 
 func newRig(t *testing.T, prs ...github.PR) *rig {
@@ -411,6 +413,7 @@ func (r *rig) newPoller(_ *store.Store, after func(time.Duration) <-chan time.Ti
 		Jira:      r.jira,
 		Accounts:  r.accounts,
 		Publisher: r.events,
+		Notifier:  r.notifier,
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:     r.clock.Now,
 		Backoff:   backoff.Policy{Clock: r.clock.Now, Jitter: func() float64 { return 0 }},

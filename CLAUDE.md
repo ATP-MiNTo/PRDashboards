@@ -7,7 +7,7 @@ tickets, with merge and Jira status sync. Background: [docs/PRD.md](docs/PRD.md)
 ## Repo map
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
-- `server/` - Go module. `cmd/prdash` (main), `internal/{api,auth,secrets,store,github,jira,linking,stacks,rules,merge,poller,events,netguard,fake}`.
+- `server/` - Go module. `cmd/prdash` (main), `internal/{api,auth,secrets,store,github,jira,homebase,linking,stacks,rules,merge,poller,events,netguard,fake}`.
 - `web/` - Next.js static export (React, TypeScript, TanStack Query), embedded into the binary.
 - `e2e/` - Playwright specs for boundary flows only.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd` and check scripts.
@@ -47,7 +47,7 @@ the Playwright specs in `e2e/` with Chromium from `PW_CHROMIUM_PATH` (else
 - The browser is a remote client. Every request passes Host, Sec-Fetch-Site, Origin, session,
   CSRF, body size and schema checks. No CORS. Bind `127.0.0.1` only.
 - Tokens and client secrets only in the keychain or the encrypted fallback. Never in SQLite, logs
-  or API responses, never sent to the browser.
+  or API responses, never sent to the browser. The HomeBase hub token (`HOMEBASE_HUB_TOKEN`) lives in memory only.
 - Every write re-checks state on the server against fresh data (head SHA, mergeable, transitions).
 - No generic proxy endpoint. Outbound calls only through `netguard`.
 - No `dangerouslySetInnerHTML`. Build links from validated parts.
@@ -63,7 +63,7 @@ the Playwright specs in `e2e/` with Chromium from `PW_CHROMIUM_PATH` (else
 ## Package boundaries
 
 `rules`, `linking`, `stacks` and the merge method resolver are pure: no network, no database, no
-clock. Only `github`, `jira` and `auth` make outbound calls. Only `store` touches SQLite.
+clock. Only `github`, `jira`, `auth` and `homebase` make outbound calls (all through `netguard`; `homebase` only to the HomeBase hub on one loopback address). Only `store` touches SQLite.
 
 ## Testing
 

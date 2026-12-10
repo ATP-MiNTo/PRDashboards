@@ -61,6 +61,9 @@ Differences from the spec:
 | 409 | `not_connected`, `provider_not_configured` | account operation without a connection, or without client credentials |
 | 409 | `not_open`, `head_moved`, `not_draft`, `own_pull_request` | review action refused from fresh GitHub data ([review-actions.md](review-actions.md)) |
 | 422 | `body_required`, `review_rejected` | request changes without a text, or GitHub refused the review |
+| 409 | `homebase_disabled` | `PUT /api/notifications` or `GET /api/notifications/receivers` while HomeBase notifications are off ([homebase-notifications.md](homebase-notifications.md)) |
+| 422 | `invalid_routes` | the notification routes fail the shape check after the schema |
+| 502 | `homebase_unreachable` | the HomeBase hub did not answer the receivers request; the detail is fixed text, never the hub's |
 | 403 | `missing_permission` | the token lacks a GitHub permission on the repository (a review needs `pull_requests: write`); the detail names the token and the repository and says a fine-grained token works for one owner only |
 
 ## Code map
@@ -142,6 +145,7 @@ None.
 - `Cache-Control: no-store` is set on `/api/*` and `/events`.
 - Static pages must not use inline styles or inline event handlers. `style-src 'self'` blocks them,
   and `csp-hashes.mjs` fails the web build when it finds a `<style>` block or a `style` attribute.
+- `homebase` is the fourth package allowed to make outbound calls, next to `github`, `jira` and `auth`, and it also goes through `netguard`. It talks only to the HomeBase notification hub: `Guard.AllowHub` opens exactly the one `host:port` of `HOMEBASE_HUB_URL` over plain `http`, only when that is loopback (`localhost`, `127.0.0.0/8`, `::1`) with a port, and the rest of loopback stays closed (the provider `HomeBase` has its own 4 request slot). The address and the token are read once in `run`, never elsewhere. The hub token is in memory only: not in SQLite, logs, API responses or the browser, and a hub's error text is never kept or passed on (`homebase.Error` holds a status, a code and `Retry-After`). Hub requests carry no `Origin` or `Sec-Fetch-Site` and are never redirected. The notification routes pass the whole chain above like every other `/api` route ([homebase-notifications.md](homebase-notifications.md)).
 - Outbound calls ignore `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`: the `netguard` transport has no proxy, so provider calls and their tokens never go through an environment-configured proxy.
 - On Windows, startup also refuses a data dir or secret file whose DACL grants access to anyone but the current user, SYSTEM and Administrators (`checkPathACL` in `server/cmd/prdash/acl_windows.go`; the message names the `icacls` command to run). Other platforms keep the mode checks.
 - Links from providers shown in the UI go through `safeLink(raw, kind)`: `github` accepts only `https://github.com`, `jira` only `https` hosts ending in `.atlassian.net`, both without credentials or a port.
@@ -165,4 +169,5 @@ None.
 - [server/internal/api/mw/mw_test.go](../../server/internal/api/mw/mw_test.go) `TestProtectedSurface` and [oauth_api_test.go](../../server/internal/api/oauth_api_test.go): the cookie-less callback, start protection and the complete step.
 - [e2e/github.spec.ts](../../e2e/github.spec.ts): the cross-site callback in a real browser.
 - [server/internal/api/review_api_test.go](../../server/internal/api/review_api_test.go) `TestReviewEndpointsAreGuardedLikeTheMerge` (session, CSRF, Origin, Sec-Fetch-Site, Host, content type, size, one JSON value) and [e2e/review.spec.ts](../../e2e/review.spec.ts).
+- [server/internal/api/notifications_api_test.go](../../server/internal/api/notifications_api_test.go) `TestHubTokenNeverReachesAResponseOrALog` and `TestNotificationRoutesPassTheWholeMiddlewareStack`; [netguard_test.go](../../server/internal/netguard/netguard_test.go) `TestAllowHub*`.
 - [web/src/api/client.test.ts](../../web/src/api/client.test.ts) and [web/scripts/csp-hashes.test.ts](../../web/scripts/csp-hashes.test.ts).

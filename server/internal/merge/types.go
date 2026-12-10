@@ -6,6 +6,7 @@ import (
 
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/auth"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/homebase"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/jira"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/store"
 )
@@ -180,4 +181,10 @@ type Accounts interface {
 // Publisher announces events to the browsers.
 type Publisher interface {
 	Publish(event string, payload any) error
+}
+
+// Notifier takes the events of a merge, for the HomeBase hub. It must not block. A nil Notifier in
+// Config means notifications are off.
+type Notifier interface {
+	Notify(events ...homebase.Event)
 }

@@ -1,6 +1,6 @@
 # Merge and transition
 
-Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) section 7.7. Related: [github-tokens.md](github-tokens.md), [review-actions.md](review-actions.md), [status-sync-rules.md](status-sync-rules.md), [merge-method.md](merge-method.md), [command-table.md](command-table.md), [ticket-linking.md](ticket-linking.md), [stacked-prs.md](stacked-prs.md), [settings.md](settings.md).
+Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) section 7.7. Related: [homebase-notifications.md](homebase-notifications.md), [github-tokens.md](github-tokens.md), [review-actions.md](review-actions.md), [status-sync-rules.md](status-sync-rules.md), [merge-method.md](merge-method.md), [command-table.md](command-table.md), [ticket-linking.md](ticket-linking.md), [stacked-prs.md](stacked-prs.md), [settings.md](settings.md).
 
 ## Purpose
 
@@ -25,7 +25,7 @@ Differences from the spec:
 
 ## Code map
 
-- [server/internal/merge/flow.go](../../server/internal/merge/flow.go): `Service.Merge`, `once`, `run`, `queued`, `check`, `prepare`, `deleteBranch`, `transition`, `Retry`. [fields.go](../../server/internal/merge/fields.go): `encodeFields`. [types.go](../../server/internal/merge/types.go): requests, results, errors and the interfaces it needs.
+- [server/internal/merge/flow.go](../../server/internal/merge/flow.go): `Service.Merge`, `once`, `run`, `queued`, `notifyMerged` (the `Notifier` of `Config`, nil when there is no hub), `check`, `prepare`, `deleteBranch`, `transition`, `Retry`. [fields.go](../../server/internal/merge/fields.go): `encodeFields`. [types.go](../../server/internal/merge/types.go): requests, results, errors and the interfaces it needs.
 - [server/internal/github/pr.go](../../server/internal/github/pr.go): `PullRequest` (node query), `Merge` (REST, 405, 409 and 403 mapped; a stack refusal goes on to `MergeAsync`), `DeleteBranch`. [merge_async.go](../../server/internal/github/merge_async.go): `MergeAsync` and the polling. [pull_request.graphql](../../server/internal/github/pull_request.graphql) shares `PullRequestFields` with the search.
 - [server/internal/jira/jira.go](../../server/internal/jira/jira.go): `Transition` (POST, drops the cached transitions of the ticket).
 - [server/internal/store/merges.go](../../server/internal/store/merges.go): `RecordMerge`, `Idempotent`, `Retries`, `Retry`, `DeleteRetry`, `FinishRetry`, `Activity`.
@@ -56,6 +56,7 @@ Differences from the spec:
 - Per merge: one GraphQL node query, one REST merge, at most one ref delete, all with the token of the pull request's repository ([github-tokens.md](github-tokens.md)).
 - Jira: `GET transitions` only for tickets being moved and not cached (the browser's own lookup fills the 60 s cache), one POST per moved ticket. Nothing for tickets left at "Leave as <status>".
 - Retry: one transitions lookup (cached) and one POST.
+- HomeBase hub (only when HomeBase runs the app with one): after the merge and its steps, one `Notify` call with a `pr.merged` event and one `ticket.moved` event per transition that succeeded; a successful retry sends one `ticket.moved`. The call queues and returns, so it never delays the merge. A merge GitHub only queued sends nothing. The `pr.merged` event has the key `pr.merged:<pull request id>`, so the poller finding the same merge a refresh later sends nothing more ([homebase-notifications.md](homebase-notifications.md)).
 
 ## Rules and invariants
 
@@ -98,6 +99,7 @@ Every refusal by GitHub is logged at WARN by the client (`github refused a call`
 
 ## Tests
 
+- [server/internal/merge/notify_test.go](../../server/internal/merge/notify_test.go): the events a merge and a retry hand to the notifier, nothing for a refused, failed or queued merge, and one hub message for a merge the poller sees too ([homebase-notifications.md](homebase-notifications.md)).
 - [server/internal/merge/tokens_test.go](../../server/internal/merge/tokens_test.go): the `Authorization` token of the node query, the merge and the branch delete, the fallback to the primary token, the token named in a permission refusal, a token that needs a reconnect.
 - [server/internal/merge](../../server/internal/merge): `flow_test.go` (every refusal, the approvals rule, partial failure, retry, idempotent replay, concurrent same key, parallelism of 4, branch rules), `calls_test.go` (outbound call counts and one `RecordMerge`), `resolve_test.go`.
 - [server/internal/github/merge_async_test.go](../../server/internal/github/merge_async_test.go) (stack message detection, submit answers, id validation, polling outcomes and cap, header, cancel), [server/internal/merge/async_test.go](../../server/internal/merge/async_test.go) (enqueued, failed, pending), [server/internal/github/pr_test.go](../../server/internal/github/pr_test.go), [permission_test.go](../../server/internal/github/permission_test.go) (classification, header parsing, REST and node refusals, logging), [server/internal/jira/jira_test.go](../../server/internal/jira/jira_test.go), [server/internal/store/merges_test.go](../../server/internal/store/merges_test.go), [server/internal/api/merge_api_test.go](../../server/internal/api/merge_api_test.go).

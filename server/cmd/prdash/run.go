@@ -19,6 +19,7 @@ import (
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/auth"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/events"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/github"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/homebase"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/jira"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/logging"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/merge"
@@ -39,6 +40,37 @@ type env struct {
 	version        string
 	// prompt reads the passphrase of the encrypted secrets file when there is no keychain.
 	prompt secrets.Prompter
+	// getenv reads the environment variables HomeBase sets (the hub address and token). Nil reads none.
+	getenv func(string) string
+}
+
+// Environment variables HomeBase sets for an app it runs ("notifications protocol", v1).
+const (
+	envHubURL   = "HOMEBASE_HUB_URL"
+	envHubToken = "HOMEBASE_HUB_TOKEN" //nolint:gosec // the name of the variable, not a credential
+)
+
+// hubFromEnv returns the hub client when both variables are set and the address is plain http on a
+// loopback host with a port; the guard then opens that one address. Otherwise it returns nil, with a
+// warning that names the reason and never the token, and the app runs as if there were no hub.
+func hubFromEnv(e env, guard *netguard.Guard, httpClient *http.Client, log *slog.Logger) homebase.API {
+	if e.getenv == nil {
+		return nil
+	}
+	ep, on, err := homebase.ParseEndpoint(e.getenv(envHubURL), e.getenv(envHubToken))
+	if err != nil {
+		log.Warn("HomeBase notifications are off", "reason", err.Error())
+		return nil
+	}
+	if !on {
+		return nil
+	}
+	if err := guard.AllowHub(ep.HostPort); err != nil {
+		log.Warn("HomeBase notifications are off", "reason", err.Error())
+		return nil
+	}
+	log.Info("HomeBase notifications are on", "hub", ep.String())
+	return homebase.NewClient(httpClient, ep.Base, e.getenv(envHubToken))
 }
 
 // fakeEnv is what the e2e build supplies for --fake: fake provider endpoints and a secrets store
@@ -159,12 +191,23 @@ func run(ctx context.Context, o options, e env) error {
 	jiraClient := &jira.Client{HTTP: httpClient, Base: jiraAPI, Access: oauth.AtlassianAccess}
 	hub := events.NewHub(events.Options{})
 	acc := accounts{oauth: oauth, store: db}
+	notifier := homebase.New(homebase.Options{API: hubFromEnv(e, guard, httpClient, log), Store: db, Log: log, Clock: e.clock})
+	if err := notifier.Load(ctx); err != nil {
+		return fmt.Errorf("load notification routes: %w", err)
+	}
+	// A nil interface (not a nil *Service) tells the poller and the merge flow that notifications are off.
+	var pollNotifier poller.Notifier
+	var mergeNotifier merge.Notifier
+	if notifier.Enabled() {
+		pollNotifier, mergeNotifier = notifier, notifier
+	}
 	snapshots := poller.New(poller.Config{
 		Store:     db,
 		GitHub:    ghClient,
 		Jira:      jiraClient,
 		Accounts:  acc,
 		Publisher: hub,
+		Notifier:  pollNotifier,
 		Log:       log,
 		Clock:     e.clock,
 	})
@@ -179,6 +222,7 @@ func run(ctx context.Context, o options, e env) error {
 		Accounts:  acc,
 		Refresh:   func(keys []string) { snapshots.TriggerAfterAction(keys) },
 		Publisher: hub,
+		Notifier:  mergeNotifier,
 		Log:       log,
 		Clock:     e.clock,
 	})
@@ -190,21 +234,22 @@ func run(ctx context.Context, o options, e env) error {
 		Log:      log,
 	})
 	handler, err := api.New(api.Config{
-		Port:     o.port,
-		Version:  e.version,
-		Sessions: sessions,
-		Launcher: launcher,
-		Store:    db,
-		OAuth:    oauth,
-		Poller:   snapshots,
-		Merger:   merger,
-		Reviewer: reviewer,
-		Jira:     jiraClient,
-		Accounts: acc,
-		Events:   hub,
-		Web:      webui.WebFS(),
-		Log:      log,
-		Clock:    e.clock,
+		Port:          o.port,
+		Version:       e.version,
+		Sessions:      sessions,
+		Launcher:      launcher,
+		Store:         db,
+		OAuth:         oauth,
+		Poller:        snapshots,
+		Merger:        merger,
+		Reviewer:      reviewer,
+		Jira:          jiraClient,
+		Accounts:      acc,
+		Notifications: notifier,
+		Events:        hub,
+		Web:           webui.WebFS(),
+		Log:           log,
+		Clock:         e.clock,
 	})
 	if err != nil {
 		return err
@@ -221,6 +266,17 @@ func run(ctx context.Context, o options, e env) error {
 	defer func() {
 		stopPoll()
 		<-polled
+	}()
+
+	notifyCtx, stopNotify := context.WithCancel(ctx)
+	notified := make(chan struct{})
+	go func() {
+		defer close(notified)
+		notifier.Run(notifyCtx)
+	}()
+	defer func() {
+		stopNotify()
+		<-notified
 	}()
 
 	rotateCtx, stopRotate := context.WithCancel(ctx)

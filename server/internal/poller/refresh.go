@@ -107,6 +107,7 @@ func (p *Poller) refresh(ctx context.Context, req request) error {
 	out := p.runRules(ctx, now, state, ls, site, st.ExcludedStatuses, rules.Mode(st.MultiPrTickets))
 
 	history := p.historyOf(resolved, out.write.Moved)
+	prev := p.cur.Load()
 
 	p.mu.Lock()
 	version := p.version + 1
@@ -168,6 +169,12 @@ func (p *Poller) refresh(ctx context.Context, req request) error {
 	if saveErr == nil {
 		p.publishActivity(out.write)
 	}
+	// The snapshot is published even when the save failed, so its changes are announced now or
+	// never. A merge that was not saved is found again by the next refresh, which announces it then.
+	if saveErr != nil {
+		resolved = nil
+	}
+	p.notify(prev, snap, fetched, unchanged, resolved, out.write)
 	return saveErr
 }
 

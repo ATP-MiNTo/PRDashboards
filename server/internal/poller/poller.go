@@ -81,10 +81,12 @@ type Config struct {
 	Jira      Jira
 	Accounts  Accounts
 	Publisher Publisher
-	Log       *slog.Logger
-	Clock     func() time.Time
-	Backoff   backoff.Policy
-	After     func(d time.Duration) <-chan time.Time
+	// Notifier gets the events of a refresh for the HomeBase hub; nil means notifications are off.
+	Notifier Notifier
+	Log      *slog.Logger
+	Clock    func() time.Time
+	Backoff  backoff.Policy
+	After    func(d time.Duration) <-chan time.Time
 }
 
 // Published is the snapshot as served: the structure, its JSON encoded once and the same JSON

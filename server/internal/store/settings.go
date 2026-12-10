@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -112,5 +113,27 @@ func (s *Store) PutSettings(ctx context.Context, v Settings) error {
 			}
 		}
 		return nil
+	})
+}
+
+const keyNotificationRoutes = "notifications.routes"
+
+// NotificationRoutes returns the stored HomeBase notification routes as JSON, or nil when never saved.
+func (s *Store) NotificationRoutes(ctx context.Context) ([]byte, error) {
+	var v string
+	err := s.r.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, keyNotificationRoutes).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return []byte(v), err
+}
+
+// SaveNotificationRoutes stores the routes JSON under its own key, apart from Settings.
+func (s *Store) SaveNotificationRoutes(ctx context.Context, raw []byte) error {
+	return s.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+			keyNotificationRoutes, string(raw))
+		return err
 	})
 }

@@ -24,9 +24,11 @@ flowchart LR
     GH[GitHub client]
     JR[Jira client]
     NG[netguard<br/>host allowlist]
+    HB[homebase<br/>hub client, queue]
   end
   GHAPI[(api.github.com)]
   JAPI[(api.atlassian.com)]
+  HUB[(HomeBase hub<br/>127.0.0.1, optional)]
 
   UI -- same-origin fetch + cookie --> MW --> API
   UI -- EventSource --> MW --> SSE
@@ -42,11 +44,14 @@ flowchart LR
   POLL --> SSE
   GH --> NG --> GHAPI
   JR --> NG --> JAPI
+  POLL -. events .-> HB
+  MERGE -. events .-> HB
+  HB --> NG --> HUB
   GH -. token .- SEC
   JR -. token .- SEC
 ```
 
-The browser never holds a GitHub or Jira token and never calls either service directly.
+The browser never holds a GitHub or Jira token and never calls either service directly. It never holds the HomeBase hub token either and never calls the hub.
 
 ## Refresh flow
 
@@ -136,14 +141,14 @@ sequenceDiagram
 - No CORS. No generic proxy endpoint. The API exposes named operations only.
 - Every write re-checks state on the server against fresh data. The client's view is never trusted
   as proof that an action is allowed.
-- Outbound calls go only through `netguard`.
+- Outbound calls go only through `netguard`. The hub address of HomeBase is the one plain `http` exception, loopback only and opened at start (`Guard.AllowHub`).
 - Test fakes exist only in the `e2e` build.
 
 ### Package boundaries
 
 - `rules`, `linking`, `stacks` and the merge method resolver are pure: no network, no database, no
   clock. Time is passed in.
-- Only `github`, `jira` and `auth` make outbound calls. Only `store` touches SQLite.
+- Only `github`, `jira`, `auth` and `homebase` make outbound calls, all through `netguard`. `homebase` talks to one loopback address, the HomeBase notification hub, and only when HomeBase started the app with one ([features/homebase-notifications.md](features/homebase-notifications.md)). Only `store` touches SQLite.
 - The web app talks only to `/api/*` and `/events` on its own origin. One `EventSource` serves all the tabs of a browser: a tab elected with a Web Lock reads `/events` and rebroadcasts the events to the others ([command-table.md](features/command-table.md)).
 - `api/openapi.yaml` is the contract. Go and TS types are generated from it and never edited by
   hand.
@@ -180,6 +185,7 @@ sequenceDiagram
 | Dialog, popup menu and tooltip | [features/dialog-and-popover.md](features/dialog-and-popover.md) | Built |
 | Sidebar shell | [features/sidebar-shell.md](features/sidebar-shell.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
+| HomeBase notifications | [features/homebase-notifications.md](features/homebase-notifications.md) | Built |
 | Theme | [features/theme.md](features/theme.md) | Built |
 | Installable app (PWA) | [features/installable-app.md](features/installable-app.md) | Built |
 
