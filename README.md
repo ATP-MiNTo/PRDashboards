@@ -65,6 +65,20 @@ scripts/start.sh --data-dir ~/prdash-dev # keep data somewhere other than ~/.prd
 scripts/start.sh --port 4400             # another port (GitHub and Jira sign-in need 4317)
 ```
 
+### Start it from HomeBase
+
+[HomeBase](https://github.com/ATP-MiNTo/Homebase) can update and start the app in one click. Clone
+the repo into HomeBase's apps folder and approve it there. HomeBase reads
+[homebase.json](homebase.json), runs the start script with `--port 4317 --no-browser` and opens
+`http://127.0.0.1:4317` (not a `*.localhost` address, because the GitHub and Jira sign-in callbacks
+need port 4317).
+
+HomeBase opens the dashboard without a sign-in link, so it shows "Open the app with
+scripts/start.sh" when the browser has no session yet or it has ended (sessions last at most 14
+days). Run `scripts/start.sh` (or `scripts\start.cmd`) once while the app is running: it opens a
+signed-in tab on the running app and exits. Sessions in the dashboard's browser stay valid
+across restarts from HomeBase.
+
 ### Install it as an app
 
 After the first start, use your browser's "Install app" (Chrome and Edge show it in the address
@@ -314,7 +328,7 @@ It has these sections:
 | What you see | What to do |
 | --- | --- |
 | "port 4317 is busy" | Another program uses the port. Stop it, or pass `--port` (sign-in needs 4317) |
-| The browser shows "Open the app with scripts/start.sh" | Your session ended. Run the start script again; it opens a fresh sign-in link |
+| The browser shows "Open the app with scripts/start.sh" | Your session ended. Run the start script again; it opens a fresh sign-in link. This also works when HomeBase started the app |
 | "The launch link expired or was already used" | Launch links last 2 minutes and work once. Run the start script again |
 | "access blocked, authorize org" banner | Click Authorize and approve the app for that organization. If the organization blocks this kind of token (policy), use a token type it allows |
 | "This token can't write to owner/repo: it needs the GitHub permission pull_requests: write ..." | Approving, requesting changes and marking a pull request ready need Pull requests: Read and write on that repository. A fine-grained token (and a GitHub App installation) belongs to one owner, a user or an organization, so for a repository of another owner, even a public one, adding the permission is not enough: connect a token from that owner |

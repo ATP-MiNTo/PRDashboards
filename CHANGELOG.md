@@ -6,7 +6,7 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
-## [2.8.0] - 2026-12-09
+## [2.9.0] - 2026-12-09
 
 ### Added
 
@@ -24,6 +24,15 @@ entry for that version. There is no "Unreleased" section.
   `notifications.routes`. The hub token stays in memory: it is never stored, logged or sent to the browser.
 - The `homebase` package and the `HomeBase` provider of `netguard`, which opens exactly the one loopback address of
   the hub and nothing else. Docs: [docs/features/homebase-notifications.md](docs/features/homebase-notifications.md).
+  
+## [2.8.0] - 2026-12-07
+
+### Added
+
+- `homebase.json`, so HomeBase can list, update and start the app. It runs the start script with
+  `--port 4317 --no-browser` and opens `http://127.0.0.1:4317` directly, because the GitHub and
+  Jira callbacks need that port. The README says how to sign the browser in when HomeBase opens
+  it without a session. No code changed.
 
 ## [2.7.1] - 2026-11-29
 
