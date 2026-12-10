@@ -28,6 +28,10 @@ Differences from the spec:
 - API schemas (from [api/openapi.yaml](../../api/openapi.yaml)): `CreateSessionRequest`
   `{launchToken}`, `Session` `{csrfToken, expiresAt, version}`, `Problem`.
 - Flags: `--port` (default 4317), `--data-dir`, `--no-browser`, and `--fake` in the e2e build only.
+- [homebase.json](../../homebase.json): HomeBase app protocol 1. Id `prdash`, branch `main`, the
+  start script for macOS and Linux (`bash scripts/start.sh`) and Windows
+  (`cmd /c scripts\start.cmd`), health path `/`, Go 1.26, Node 22 and pnpm 10, and the fixed
+  `port` 4317, so HomeBase does not proxy it and opens `http://127.0.0.1:4317`.
 - `VERSION` is stamped into the binary with `-ldflags "-X main.version=..."` and returned as
   `Session.version`.
 
@@ -91,7 +95,12 @@ Scripts and CI:
    `history.replaceState`, posts `{launchToken}` to `POST /api/session`, and on `204` calls
    `location.replace('/')`. `/` calls `GET /api/session` and shows the dashboard, or "Open the app
    with scripts/start.sh" on `401`. `/accounts/` shows "Signed in" and the version.
-6. SIGINT or SIGTERM: `srv.Shutdown` with a 10 s limit (the SSE hub closes its streams first), stop the poller and rotation, remove `launch.token`,
+6. HomeBase: after its own `git fetch`, it runs the start script from `homebase.json` with
+   `--port 4317 --no-browser` (the binary prints the launch URL to stderr, which HomeBase keeps in
+   its log) and opens `http://127.0.0.1:4317/`. With a session cookie from an earlier sign-in the
+   dashboard shows; without one it shows "Open the app with scripts/start.sh", and running the
+   script once more signs the browser in through `openRunning` (step 3).
+7. SIGINT or SIGTERM: `srv.Shutdown` with a 10 s limit (the SSE hub closes its streams first), stop the poller and rotation, remove `launch.token`,
    release the lock.
 
 ## Outside calls
