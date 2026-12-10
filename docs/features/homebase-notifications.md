@@ -8,6 +8,8 @@ When HomeBase runs this app it passes a notification hub address and a token. Th
 
 It is on only when both `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN` are set at start and the address is plain `http` on a loopback host (`127.0.0.1`, `::1` or `localhost`) with a port. Otherwise (one variable missing, another scheme, a remote host, credentials, a query) the app logs one warning that names the reason, never the token, and runs exactly as before: no section in Settings, no call, no queue. The two variables are read once, in `run`, and nowhere else.
 
+The same hub token also signs the sign-in link: when the hub variables are valid the app serves `POST /homebase/open`, which hands HomeBase a one-time launch path so "Open" in HomeBase signs the browser in ([auth.md](auth.md) Key flows 12, [security.md](security.md)). `homebase.json` names it in `open`. The token is read once in `run`, passed to the API as an in-memory key and never logged or returned. With `HOMEBASE=1` the binary prints "prdash: started by HomeBase; open it from HomeBase" instead of the launch URL.
+
 The four message types, with the names the page shows:
 
 | Type | Label | Sent when |
@@ -43,7 +45,7 @@ Server:
 - [server/internal/netguard/netguard.go](../../server/internal/netguard/netguard.go): provider `HomeBase`, `AllowHub`.
 - [server/internal/poller/notify.go](../../server/internal/poller/notify.go): `diffEvents`, `diffable`, `mergedEvents`, `movedEvents`, `Poller.notify`. [merge/flow.go](../../server/internal/merge/flow.go): `notifyMerged`, and the notice in `Retry`.
 - [server/internal/store/settings.go](../../server/internal/store/settings.go): `NotificationRoutes`, `SaveNotificationRoutes`.
-- [server/internal/api/handlers_notifications.go](../../server/internal/api/handlers_notifications.go): the three handlers. [server/cmd/prdash/run.go](../../server/cmd/prdash/run.go): `hubFromEnv` and the wiring.
+- [server/internal/api/handlers_notifications.go](../../server/internal/api/handlers_notifications.go): the three handlers. [server/cmd/prdash/run.go](../../server/cmd/prdash/run.go): `hubFromEnv`, `homeBaseOpenKey`, `announce` and the wiring.
 
 Web:
 

@@ -72,6 +72,7 @@ Server:
 - [server/internal/backoff/backoff.go](../../server/internal/backoff/backoff.go): `Policy`, `Do`, `Retryable`, `Hint`, `Delay`.
 - [server/internal/api/handlers_oauth.go](../../server/internal/api/handlers_oauth.go): `oauthStart`, `oauthCallback`, `CompleteOAuth`.
 - [server/internal/api/handlers_accounts.go](../../server/internal/api/handlers_accounts.go): setup, accounts, check, disconnect. [handlers_tokens.go](../../server/internal/api/handlers_tokens.go): `PUT /api/github/pat` and the token routes.
+- [server/internal/auth/launch.go](../../server/internal/auth/launch.go): `Launcher`, with `Issue` for the tokens handed to HomeBase. [server/internal/api/handlers_homebase.go](../../server/internal/api/handlers_homebase.go): `homeBaseOpen`, the `POST /homebase/open` handler.
 - [server/internal/api/problem.go](../../server/internal/api/problem.go): `problemError` and its mapping to problem+json.
 - [server/internal/fake/](../../server/internal/fake/fake.go): fake GitHub and Atlassian (build tag `e2e`).
 - [server/cmd/prdash/fake_e2e.go](../../server/cmd/prdash/fake_e2e.go): `--fake` flag and `startFakes` (build tag `e2e`).
@@ -141,6 +142,7 @@ E2e:
     `CheckAtlassian` (`AtlassianAccess`), so the panel can show a broken connection now. A token that
     needs a reconnect answers with the accounts instead of an error.
 11. `DELETE /api/accounts/{provider}` removes the token items (all GitHub tokens: `github.tokens` and a legacy `github.token`). Client credentials stay.
+12. HomeBase sign-in link (`POST /homebase/open`, only when the hub variables are valid, see [security.md](security.md)). HomeBase sends `{}` with `X-HomeBase-Timestamp` (Unix seconds) and `X-HomeBase-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<raw body>` keyed with `HOMEBASE_HUB_TOKEN`. The handler checks the signature over the raw bytes with `hmac.Equal`, then the timestamp (at most 5 minutes from the clock either way), then that the body is a JSON object, then takes a token from a bucket of 5 with one more every 12 seconds, and answers `200 {"path":"/auth/launch#t=<token>"}` (`Cache-Control: no-store`). HomeBase opens `http://127.0.0.1:4317` plus that path, and the page signs in as in steps 5 and 6 of [app-shell.md](app-shell.md). The token comes from `Launcher.Issue`: a fresh 256-bit token with the same 2 minute life and single use as the others, kept in a set of its own (at most 8 live, the oldest dropped) and not written to `launch.token`. So a link issued for HomeBase never pushes out the token the start script just opened, a start script run while the link is unused still works, and spending an issued token does not rotate the file. `Consume` looks in both sets. A request that fails any check answers a problem without a detail (`401 homebase_unauthenticated` for a missing or wrong signature or a stale or future timestamp) and spends nothing. The token, the signature and the path are never logged: the access log records the method, the path `/homebase/open`, the status and the duration only. Without HomeBase (no hub variables) the route does not exist and answers like any unknown path. A signed request seen again inside its 5 minutes can be replayed by a local process that read it, but each reply is a new single-use token limited by the bucket, and anything that can read loopback traffic or the process environment already holds the hub token.
 
 ## Outside calls
 
@@ -194,6 +196,7 @@ minimum, hosts `github.com`, `api.github.com`, `auth.atlassian.com`, `api.atlass
 
 ## Tests
 
+- [server/internal/auth/launch_test.go](../../server/internal/auth/launch_test.go) `TestLauncherIssue*` and [server/internal/api/homebase_open_test.go](../../server/internal/api/homebase_open_test.go): the issued token (single use, expiry, cap, no file rewrite, the start script token kept), and the endpoint (signature, window, browser headers, Host, method, content type, body shape, rate limit, absent without a hub, no secret in a response or log).
 - [server/internal/auth/oauth_test.go](../../server/internal/auth/oauth_test.go): start, state binding, expiry and replay, PKCE, both exchanges (no scope on the GitHub authorize URL), site filtering, Jira and GitHub refresh rotation under concurrency (one refresh call for 25 callers), `needsReconnect`, transient failures that keep the token, non-expiring and legacy `oauth` tokens, slug validation and `InstallURL`, disconnect.
 - [server/internal/auth/github_tokens_test.go](../../server/internal/auth/github_tokens_test.go): the list: migration, add, rename, remove, limit, duplicates, per-token refresh, rejection ([github-tokens.md](github-tokens.md)).
 - [server/internal/auth/persist_test.go](../../server/internal/auth/persist_test.go): token blobs in the secrets store.

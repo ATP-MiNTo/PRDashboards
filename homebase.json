@@ -8,6 +8,7 @@
     "windows": ["cmd", "/c", "scripts\\start.cmd"]
   },
   "health": "/",
+  "open": "/homebase/open",
   "requires": { "go": ">=1.26", "node": ">=22", "pnpm": ">=10" },
   "port": 4317
 }

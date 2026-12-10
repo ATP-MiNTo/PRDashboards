@@ -31,7 +31,8 @@ Differences from the spec:
 - [homebase.json](../../homebase.json): HomeBase app protocol 1. Id `prdash`, branch `main`, the
   start script for macOS and Linux (`bash scripts/start.sh`) and Windows
   (`cmd /c scripts\start.cmd`), health path `/`, Go 1.26, Node 22 and pnpm 10, and the fixed
-  `port` 4317, so HomeBase does not proxy it and opens `http://127.0.0.1:4317`.
+  `port` 4317, so HomeBase does not proxy it and opens `http://127.0.0.1:4317`, and `open`
+  `/homebase/open`, the path HomeBase posts to for a signed-in link ([auth.md](auth.md)).
 - `VERSION` is stamped into the binary with `-ldflags "-X main.version=..."` and returned as
   `Session.version`.
 
@@ -96,10 +97,15 @@ Scripts and CI:
    `location.replace('/')`. `/` calls `GET /api/session` and shows the dashboard, or "Open the app
    with scripts/start.sh" on `401`. `/accounts/` shows "Signed in" and the version.
 6. HomeBase: after its own `git fetch`, it runs the start script from `homebase.json` with
-   `--port 4317 --no-browser` (the binary prints the launch URL to stderr, which HomeBase keeps in
-   its log) and opens `http://127.0.0.1:4317/`. With a session cookie from an earlier sign-in the
-   dashboard shows; without one it shows "Open the app with scripts/start.sh", and running the
-   script once more signs the browser in through `openRunning` (step 3).
+   `--port 4317 --no-browser` with `HOMEBASE=1` and the hub variables. The binary then prints
+   "prdash: started by HomeBase; open it from HomeBase" and no launch URL (outside HomeBase it
+   prints the URL). To open the app, HomeBase posts a signed `{}` to `/homebase/open` and opens
+   the returned path, which signs the browser in (step 5). With an older HomeBase that has no `open`
+   support it opens `http://127.0.0.1:4317/`: a session cookie from an earlier sign-in shows the
+   dashboard, otherwise "Open the app with scripts/start.sh", and running the script once more signs
+   the browser in through `openRunning` (step 3). The start scripts run `pnpm install` with
+   `--config.confirm-modules-purge=false`, because pnpm otherwise aborts without a terminal when it
+   wants to purge `node_modules`.
 7. SIGINT or SIGTERM: `srv.Shutdown` with a 10 s limit (the SSE hub closes its streams first), stop the poller and rotation, remove `launch.token`,
    release the lock.
 

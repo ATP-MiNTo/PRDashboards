@@ -48,6 +48,7 @@ the Playwright specs in `e2e/` with Chromium from `PW_CHROMIUM_PATH` (else
   CSRF, body size and schema checks. No CORS. Bind `127.0.0.1` only.
 - Tokens and client secrets only in the keychain or the encrypted fallback. Never in SQLite, logs
   or API responses, never sent to the browser. The HomeBase hub token (`HOMEBASE_HUB_TOKEN`) lives in memory only.
+- `POST /homebase/open` is the only non-browser endpoint: present only with a valid hub token, HMAC-signed, refused when `Origin` or `Sec-Fetch-Site` is present, never logged with a token.
 - Every write re-checks state on the server against fresh data (head SHA, mergeable, transitions).
 - No generic proxy endpoint. Outbound calls only through `netguard`.
 - No `dangerouslySetInnerHTML`. Build links from validated parts.

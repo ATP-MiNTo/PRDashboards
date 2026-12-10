@@ -64,6 +64,9 @@ type Config struct {
 	Accounts Accounts
 	// Notifications is the HomeBase notification service; nil means it is off.
 	Notifications Notifications
+	// HomeBaseToken is the per-run hub token, used only as the HMAC key of POST /homebase/open. Empty
+	// leaves the route out. It is never logged, stored or returned.
+	HomeBaseToken string
 	// Events serves GET /events, the server-sent events stream.
 	Events http.Handler
 	// Web is the exported UI. It may be empty when the UI has not been built.
@@ -102,6 +105,9 @@ func New(cfg Config) (http.Handler, error) {
 	gen.HandlerFromMux(strict, mux)
 	mux.HandleFunc("GET /oauth/{provider}/start", h.oauthStart)
 	mux.HandleFunc("GET /oauth/{provider}/callback", h.oauthCallback)
+	if cfg.HomeBaseToken != "" {
+		mux.Handle(HomeBaseOpenPath, newHomeBaseOpen(h, cfg.HomeBaseToken))
+	}
 	if cfg.Events != nil {
 		mux.Handle("GET /events", cfg.Events)
 	}

@@ -76,6 +76,7 @@ Server:
 - [server/internal/api/mw/session.go](../../server/internal/api/mw/session.go): `Identify`, `RequireSession`, `RequireCSRF`.
 - [server/internal/api/mw/body.go](../../server/internal/api/mw/body.go): content type, size, single JSON value, OpenAPI request validation (`kin-openapi`, with the spec embedded by the generator).
 - [server/internal/api/mw/headers.go](../../server/internal/api/mw/headers.go): `CSP`, `LoadScriptHashes`, `SecurityHeaders`.
+- [server/internal/api/handlers_homebase.go](../../server/internal/api/handlers_homebase.go): `POST /homebase/open`, mounted in `New` on the mux only when `Config.HomeBaseToken` is set; the token is the HMAC key and is never logged, stored or returned.
 - [server/internal/api/mw/observe.go](../../server/internal/api/mw/observe.go): `AccessLog` and `Recover`.
 - [server/internal/api/server.go](../../server/internal/api/server.go): `New` assembles the chain, and the `CreateSession` and `GetSession` handlers.
 - [server/internal/auth/launch.go](../../server/internal/auth/launch.go): `Launcher` (issue, rotate, consume, remove, `ReadLaunchFile`).
@@ -119,6 +120,8 @@ Web:
 7. `POST /api/sessions/revoke-all` clears the cache, deletes every session row and answers `204`
    with an expired cookie.
 
+8. `POST /homebase/open` is the one non-browser endpoint. It exists only when the hub variables are valid (`HOMEBASE_HUB_TOKEN` of at least 32 base64url characters, and a hub address `hubFromEnv` accepted), otherwise it is an unknown path. It is not on the `Protected` surface, so the session, CSRF, `SameOrigin`, rate limit and schema steps do not apply, and its handler does its own checks in this order: `HostAllowlist` and `NoCORS` of the chain (a wrong Host is `421`, `OPTIONS` is `405`), method `POST` only (`405` with `Allow`), `403 not_a_browser_endpoint` for any `Origin` or `Sec-Fetch-Site` header (a browser sends one on every cross-site or same-site `POST`), content type `application/json` (`415`), a body of at most 1 KiB (`413`), the HMAC-SHA256 signature of `<timestamp>.<raw body>` keyed with the hub token, compared with `hmac.Equal`, and a timestamp within 5 minutes either way (`401 homebase_unauthenticated`, no detail), a JSON object body (`400`), and a bucket of 5 links refilled one per 12 seconds (`429`, spent only by signed requests). It returns `Cache-Control: no-store`. See [auth.md](auth.md) for the link.
+
 ## Outside calls
 
 None.
@@ -126,6 +129,7 @@ None.
 ## Rules and invariants
 
 - No `Access-Control-*` header is ever sent. `OPTIONS` is always `405`.
+- `POST /homebase/open` is the only route outside the session and CSRF checks that does more than redirect or serve a static file. It answers only a request signed with the per-run hub token, refuses browser requests, and never puts a launch token in a log; under `HOMEBASE=1` the launch URL is also kept out of stderr.
 - The Host allowlist and the Origin allowlist come from the bound port and are exactly
   `127.0.0.1:<port>` and `localhost:<port>`.
 - Every request schema in `api/openapi.yaml` sets `additionalProperties: false`. A test fails
@@ -161,6 +165,7 @@ None.
 ## Tests
 
 - [server/internal/api/api_test.go](../../server/internal/api/api_test.go): every check in the chain with a passing and a failing case (Host, OPTIONS, Sec-Fetch-Site, Origin, session, CSRF, content type, body size, invalid and unknown fields, rate limits and `Retry-After`), launch flow, cookie attributes, sliding re-issue, security headers on API, static and error responses, log hygiene, and the `additionalProperties` rule.
+- [server/internal/api/homebase_open_test.go](../../server/internal/api/homebase_open_test.go): every check of `POST /homebase/open` with a passing and a failing case, and that neither the hub token, the signature nor the issued token appears in a response or in the log; [hub_test.go](../../server/cmd/prdash/hub_test.go) `TestHomeBaseStartKeepsTheLaunchURLQuietAndServesOpen` and `TestNoHubNoOpenRoute`.
 - [server/internal/api/static_test.go](../../server/internal/api/static_test.go): static serving.
 - [server/internal/api/mw/mw_test.go](../../server/internal/api/mw/mw_test.go): chain order, panic recovery, access log, CSP and `csp.json` loading, rate limit rounding, the separate preview bucket, validator pass-through; [ratelimit_internal_test.go](../../server/internal/api/mw/ratelimit_internal_test.go): eviction of idle buckets.
 - [server/internal/auth/launch_test.go](../../server/internal/auth/launch_test.go) and [session_test.go](../../server/internal/auth/session_test.go): single use, expiry, previous token, rotation, JSON launch file, forged cookies, key in the secrets store, legacy key import, revoke all.

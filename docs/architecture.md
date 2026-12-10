@@ -142,6 +142,7 @@ sequenceDiagram
 - Every write re-checks state on the server against fresh data. The client's view is never trusted
   as proof that an action is allowed.
 - Outbound calls go only through `netguard`. The hub address of HomeBase is the one plain `http` exception, loopback only and opened at start (`Guard.AllowHub`).
+- `POST /homebase/open` is the one endpoint that is not for the browser: it exists only when the HomeBase hub variables are valid, is signed with the hub token (HMAC-SHA256, 5 minute window), refuses requests with `Origin` or `Sec-Fetch-Site`, keeps the Host allowlist and is rate limited. It is not in `api/openapi.yaml` ([features/auth.md](features/auth.md), [features/security.md](features/security.md)).
 - Test fakes exist only in the `e2e` build.
 
 ### Package boundaries
