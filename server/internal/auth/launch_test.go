@@ -2,11 +2,13 @@ package auth_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,5 +213,76 @@ func TestReadLaunchFileRejectsBadContent(t *testing.T) {
 	}
 	if _, err := auth.ReadLaunchFile(filepath.Join(dir, "missing")); err == nil {
 		t.Error("missing file accepted")
+	}
+}
+
+func TestLauncherIssue(t *testing.T) {
+	l, clock, path := newLauncher(t)
+	cur := l.Current()
+	before, _ := os.ReadFile(path)
+	tok, err := l.Issue()
+	if err != nil || tok == "" || tok == cur {
+		t.Fatalf("issue: %q %v", tok, err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatal("Issue rewrote the token file")
+	}
+	if l.Current() != cur {
+		t.Fatal("Issue changed the current token")
+	}
+	if !l.Consume(tok) {
+		t.Fatal("issued token refused")
+	}
+	if l.Consume(tok) {
+		t.Fatal("issued token accepted twice")
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatal("consuming an issued token rotated the file")
+	}
+	tok2, _ := l.Issue()
+	clock.Advance(auth.LaunchTokenTTL)
+	if l.Consume(tok2) {
+		t.Fatal("expired issued token accepted")
+	}
+}
+
+func TestLauncherIssueLeavesTheRotatingPair(t *testing.T) {
+	l, _, _ := newLauncher(t)
+	cur := l.Current()
+	for range 20 {
+		if _, err := l.Issue(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !l.Consume(cur) {
+		t.Fatal("issuing pushed out the start script token")
+	}
+}
+
+func TestLauncherIssueIsCapped(t *testing.T) {
+	l, _, _ := newLauncher(t)
+	first, _ := l.Issue()
+	for range 8 {
+		_, _ = l.Issue()
+	}
+	if l.Consume(first) {
+		t.Fatal("oldest issued token survived the cap")
+	}
+}
+
+type failReader struct{}
+
+func (failReader) Read([]byte) (int, error) { return 0, errors.New("no entropy") }
+
+func TestLauncherIssueRandomFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "launch.token")
+	// the first 32 bytes serve the launcher's own first token, the next read fails
+	rnd := io.MultiReader(strings.NewReader(strings.Repeat("x", 32)), failReader{})
+	l, err := auth.NewLauncher(path, 4317, testutil.NewClock().Now, rnd, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Issue(); err == nil {
+		t.Fatal("random failure ignored")
 	}
 }

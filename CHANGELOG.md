@@ -6,6 +6,24 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.10.0] - 2026-12-10
+
+### Added
+
+- A sign-in link for HomeBase. When HomeBase starts the app, it can now ask `POST /homebase/open` for a one-time
+  launch link and open the browser already signed in, instead of landing on the "Open the app with scripts/start.sh"
+  page. The request is signed with `HOMEBASE_HUB_TOKEN` (HMAC-SHA256 over the timestamp and the body, five minutes of
+  clock skew), must come from a program rather than a browser, and is limited to a few links per minute. The route
+  exists only when the hub variables are set; `homebase.json` names it in its `open` field. The launch link is kept out
+  of the output when `HOMEBASE=1`. Docs: [docs/features/auth.md](docs/features/auth.md) and
+  [docs/features/security.md](docs/features/security.md).
+
+### Fixed
+
+- The start scripts no longer stop at `pnpm install` when HomeBase starts them without a terminal; pnpm is told not to
+  ask before it purges `node_modules`.
+- `VERSION` is back in line with the changelog (it still said 2.8.0 after 2.9.0 was merged).
+
 ## [2.9.0] - 2026-12-09
 
 ### Added

@@ -54,7 +54,7 @@ source_hash() {
 hash=$(source_hash)
 if [ ! -f .build-hash ] || [ "$(cat .build-hash)" != "$hash" ] || [ ! -x "$bin" ]; then
   echo "==> pnpm install"
-  pnpm install --frozen-lockfile
+  pnpm install --frozen-lockfile --config.confirm-modules-purge=false
   echo "==> web build"
   pnpm -C web build
   echo "==> embed web build"

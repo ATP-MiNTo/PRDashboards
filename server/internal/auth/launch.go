@@ -23,6 +23,9 @@ const (
 
 	tokenBytes = 32
 	maxLive    = 2
+	// maxIssued caps the tokens handed out through Issue. They live apart from the rotating pair so
+	// issuing one never pushes out the token the start script just opened.
+	maxIssued = 8
 )
 
 type launchToken struct {
@@ -67,6 +70,9 @@ type Launcher struct {
 
 	mu   sync.Mutex
 	live []launchToken
+	// issued holds the tokens minted on request (for HomeBase). They are never written to the token
+	// file and do not count against maxLive.
+	issued []launchToken
 }
 
 // NewLauncher creates a launcher and writes the first token to path.
@@ -113,21 +119,53 @@ func (l *Launcher) rotateLocked() error {
 }
 
 func (l *Launcher) prune(now time.Time) {
-	kept := l.live[:0]
-	for _, t := range l.live {
+	l.live = keepLive(l.live, now)
+	l.issued = keepLive(l.issued, now)
+}
+
+func keepLive(ts []launchToken, now time.Time) []launchToken {
+	kept := ts[:0]
+	for _, t := range ts {
 		if now.Before(t.expires) {
 			kept = append(kept, t)
 		}
 	}
-	l.live = kept
+	return kept
 }
 
-// Consume reports whether candidate is a live launch token. A matching token is spent and a new
-// one is issued.
+// Issue mints a fresh one-time launch token on request. It has the same lifetime and single use as
+// the rotating tokens, but it is kept in its own set and is not written to the token file: the
+// token the start script just opened stays valid, and the file keeps naming the rotating token.
+// At most maxIssued issued tokens are live; the oldest is dropped beyond that.
+func (l *Launcher) Issue() (string, error) {
+	buf := make([]byte, tokenBytes)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := io.ReadFull(l.rand, buf); err != nil {
+		return "", err
+	}
+	now := l.clock()
+	l.prune(now)
+	t := launchToken{value: base64.RawURLEncoding.EncodeToString(buf), expires: now.Add(LaunchTokenTTL)}
+	l.issued = append(l.issued, t)
+	if len(l.issued) > maxIssued {
+		l.issued = l.issued[len(l.issued)-maxIssued:]
+	}
+	return t.value, nil
+}
+
+// Consume reports whether candidate is a live launch token. A matching rotating token is spent and a
+// new one is issued; a token from Issue is spent and nothing else changes.
 func (l *Launcher) Consume(candidate string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.prune(l.clock())
+	for i, t := range l.issued {
+		if subtle.ConstantTimeCompare([]byte(t.value), []byte(candidate)) == 1 {
+			l.issued = append(l.issued[:i], l.issued[i+1:]...)
+			return true
+		}
+	}
 	match := -1
 	for i, t := range l.live {
 		if subtle.ConstantTimeCompare([]byte(t.value), []byte(candidate)) == 1 {

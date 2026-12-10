@@ -3,9 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,5 +90,110 @@ func TestHubClientReachesOnlyTheHubAddress(t *testing.T) {
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, other.URL, nil)
 	if _, err := guard.Client().Do(req); err == nil {
 		t.Fatal("another loopback server was reachable")
+	}
+}
+
+func TestHomeBaseOpenKey(t *testing.T) {
+	cases := []struct {
+		name  string
+		e     env
+		hubOn bool
+		want  string
+	}{
+		{"hub on", hubEnv("http://127.0.0.1:4300/hub/v1", testHubToken), true, testHubToken},
+		{"hub off", hubEnv("http://127.0.0.1:4300/hub/v1", testHubToken), false, ""},
+		{"no getenv", env{}, true, ""},
+		{"short token", hubEnv("http://127.0.0.1:4300/hub/v1", "short"), true, ""},
+		{"not base64url", hubEnv("http://127.0.0.1:4300/hub/v1", testHubToken[:40]+"+/="), true, ""},
+	}
+	for _, c := range cases {
+		if got := homeBaseOpenKey(c.e, c.hubOn); got != c.want {
+			t.Errorf("%s: got %q", c.name, got)
+		}
+	}
+}
+
+func homeBaseEnv(errOut *syncBuffer, out *syncBuffer) env {
+	e := testEnv(out, errOut, make(chan string, 4))
+	e.getenv = func(k string) string {
+		switch k {
+		case envHomeBase:
+			return "1"
+		case envHubURL:
+			return "http://127.0.0.1:1/hub/v1"
+		case envHubToken:
+			return testHubToken
+		}
+		return ""
+	}
+	return e
+}
+
+func TestHomeBaseStartKeepsTheLaunchURLQuietAndServesOpen(t *testing.T) {
+	dir := newDataDir(t)
+	port := freePort(t)
+	out, errOut := &syncBuffer{}, &syncBuffer{}
+	e := homeBaseEnv(errOut, out)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, options{port: port, dataDir: dir, noBrowser: true}, e) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	waitFor(t, "server to listen", func() bool { return strings.Contains(out.String(), `"msg":"listening"`) })
+	if strings.Contains(errOut.String(), "#t=") || strings.Contains(errOut.String(), "/auth/launch") {
+		t.Fatalf("launch URL printed under HomeBase: %q", errOut.String())
+	}
+	if !strings.Contains(errOut.String(), "started by HomeBase") {
+		t.Fatalf("neutral line missing: %q", errOut.String())
+	}
+
+	body := "{}"
+	ts := strconv.FormatInt(e.clock().Unix(), 10)
+	mac := hmac.New(sha256.New, []byte(testHubToken))
+	mac.Write([]byte(ts + "." + body))
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/homebase/open", port), strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-HomeBase-Timestamp", ts)
+	req.Header.Set("X-HomeBase-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	resp, err := testClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got struct{ Path string }
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || resp.StatusCode != http.StatusOK || !strings.HasPrefix(got.Path, "/auth/launch#t=") {
+		t.Fatalf("%d %q %v", resp.StatusCode, got.Path, err)
+	}
+	if strings.Contains(out.String(), testHubToken) || strings.Contains(out.String(), got.Path[len("/auth/launch#t="):]) {
+		t.Fatalf("secret in the log: %s", out.String())
+	}
+
+	// a second start under HomeBase prints no URL either
+	second := &syncBuffer{}
+	e2 := homeBaseEnv(second, &syncBuffer{})
+	if err := run(context.Background(), options{port: port, dataDir: dir, noBrowser: true}, e2); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(second.String(), "#t=") || !strings.Contains(second.String(), "started by HomeBase") {
+		t.Fatalf("second start printed %q", second.String())
+	}
+}
+
+func TestNoHubNoOpenRoute(t *testing.T) {
+	dir := newDataDir(t)
+	port := freePort(t)
+	in := start(t, dir, port, true)
+	resp, err := testClient.Post(fmt.Sprintf("http://127.0.0.1:%d/homebase/open", port), "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized {
+		t.Fatalf("route served without a hub: %d", resp.StatusCode)
+	}
+	if !strings.Contains(in.errOut.String(), "/auth/launch#t=") {
+		t.Fatal("outside HomeBase the URL is still printed")
 	}
 }

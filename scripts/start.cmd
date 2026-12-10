@@ -51,7 +51,7 @@ if "%HASH%"=="%OLD%" if exist bin\prdash.exe (
 )
 
 echo ==^> pnpm install
-call pnpm install --frozen-lockfile
+call pnpm install --frozen-lockfile --config.confirm-modules-purge=false
 if errorlevel 1 exit /b 1
 echo ==^> web build
 call pnpm -C web build

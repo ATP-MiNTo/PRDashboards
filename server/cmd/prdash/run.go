@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -71,6 +72,36 @@ func hubFromEnv(e env, guard *netguard.Guard, httpClient *http.Client, log *slog
 	}
 	log.Info("HomeBase notifications are on", "hub", ep.String())
 	return homebase.NewClient(httpClient, ep.Base, e.getenv(envHubToken))
+}
+
+// envHomeBase is set to 1 by HomeBase for an app it starts.
+const envHomeBase = "HOMEBASE"
+
+// startedByHomeBase reports HOMEBASE=1.
+func startedByHomeBase(e env) bool { return e.getenv != nil && e.getenv(envHomeBase) == "1" }
+
+// announce tells the person how to open the app. HomeBase starts the app with --no-browser and holds
+// its own sign-in link, so under HomeBase the launch URL stays out of the output.
+func announce(e env, url string) {
+	if startedByHomeBase(e) {
+		fmt.Fprintln(e.stderr, "prdash: started by HomeBase; open it from HomeBase")
+		return
+	}
+	fmt.Fprintln(e.stderr, "Open", url)
+}
+
+// homeBaseOpenKey returns the hub token that signs POST /homebase/open, only when the hub is on and
+// the token has the shape HomeBase generates (base64url, at least 32 characters). Otherwise it is
+// empty and the route is not served.
+func homeBaseOpenKey(e env, hubOn bool) string {
+	if !hubOn || e.getenv == nil {
+		return ""
+	}
+	tok := e.getenv(envHubToken)
+	if len(tok) < 32 || strings.Trim(tok, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		return ""
+	}
+	return tok
 }
 
 // fakeEnv is what the e2e build supplies for --fake: fake provider endpoints and a secrets store
@@ -191,7 +222,8 @@ func run(ctx context.Context, o options, e env) error {
 	jiraClient := &jira.Client{HTTP: httpClient, Base: jiraAPI, Access: oauth.AtlassianAccess}
 	hub := events.NewHub(events.Options{})
 	acc := accounts{oauth: oauth, store: db}
-	notifier := homebase.New(homebase.Options{API: hubFromEnv(e, guard, httpClient, log), Store: db, Log: log, Clock: e.clock})
+	hubAPI := hubFromEnv(e, guard, httpClient, log)
+	notifier := homebase.New(homebase.Options{API: hubAPI, Store: db, Log: log, Clock: e.clock})
 	if err := notifier.Load(ctx); err != nil {
 		return fmt.Errorf("load notification routes: %w", err)
 	}
@@ -246,6 +278,7 @@ func run(ctx context.Context, o options, e env) error {
 		Jira:          jiraClient,
 		Accounts:      acc,
 		Notifications: notifier,
+		HomeBaseToken: homeBaseOpenKey(e, hubAPI != nil),
 		Events:        hub,
 		Web:           webui.WebFS(),
 		Log:           log,
@@ -295,7 +328,7 @@ func run(ctx context.Context, o options, e env) error {
 
 	url := launchURL(o.port, launcher.Current())
 	if o.noBrowser {
-		fmt.Fprintln(e.stderr, "Open", url)
+		announce(e, url)
 	} else if err := e.open(url); err != nil {
 		fmt.Fprintf(e.stderr, "Could not open the browser (%v). Open %s\n", err, url)
 	}
@@ -338,7 +371,7 @@ func openRunning(dir string, o options, e env) error {
 	}
 	url := launchURL(lf.Port, lf.Token)
 	if o.noBrowser {
-		fmt.Fprintln(e.stderr, "Open", url)
+		announce(e, url)
 		return nil
 	}
 	if err := e.open(url); err != nil {
