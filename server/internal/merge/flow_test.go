@@ -774,3 +774,31 @@ func TestMergeFinishesAfterTheCallerGoesAway(t *testing.T) {
 		t.Fatalf("transitions run after the merge even when the client left: %+v", s)
 	}
 }
+
+func TestBusyCoversMergeAndRetryInFlight(t *testing.T) {
+	r := newRig(t)
+	if r.svc.Busy() {
+		t.Fatal("busy at rest")
+	}
+	r.gh.mergeGate = make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := r.svc.Merge(context.Background(), request()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if !within(2*time.Second, func() bool { return r.svc.Busy() }) {
+		t.Fatal("a merge in flight is not busy")
+	}
+	close(r.gh.mergeGate)
+	<-done
+	if r.svc.Busy() {
+		t.Fatal("busy after the merge ended")
+	}
+	// a Retry that fails early still counts down
+	_, _ = r.svc.Retry(context.Background(), 12345)
+	if r.svc.Busy() {
+		t.Fatal("busy after a refused retry")
+	}
+}

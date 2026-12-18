@@ -304,3 +304,54 @@ describe('review actions', () => {
     });
   });
 });
+
+describe('update wrappers', () => {
+  const state = { supported: true, state: 'idle' };
+
+  it('reads the state without a body', async () => {
+    fetchMock.mockResolvedValueOnce(json(state));
+    await expect(client.getUpdate()).resolves.toEqual(state);
+    const [path, init] = fetchMock.mock.calls[0]!;
+    expect(path).toBe('/api/update');
+    expect(init?.method).toBe('GET');
+  });
+
+  it('checks, installs and pauses with the CSRF header', async () => {
+    fetchMock.mockResolvedValueOnce(json(session));
+    await getSession();
+    for (const call of [
+      () => client.checkUpdate(),
+      () => client.installUpdate(),
+      () => client.putUpdatePause(true),
+    ]) {
+      fetchMock.mockResolvedValueOnce(json(state, 202));
+      await call();
+    }
+    const calls = fetchMock.mock.calls.slice(1);
+    expect(calls.map(([p, i]) => `${i?.method} ${String(p)}`)).toEqual([
+      'POST /api/update/check',
+      'POST /api/update/install',
+      'PUT /api/update/pause',
+    ]);
+    expect(calls[2]![1]?.body).toBe('{"paused":true}');
+    for (const [, init] of calls) {
+      expect((init?.headers as Record<string, string>)[CSRF_HEADER]).toBe('csrf-1');
+    }
+  });
+
+  it('turns a conflict into an ApiError with the code', async () => {
+    fetchMock.mockResolvedValueOnce(json(session));
+    await getSession();
+    fetchMock.mockResolvedValueOnce(
+      json(
+        { type: 'x', title: 'Conflict', status: 409, code: 'update_busy' },
+        409,
+        'application/problem+json',
+      ),
+    );
+    await expect(client.installUpdate()).rejects.toMatchObject({
+      status: 409,
+      code: 'update_busy',
+    });
+  });
+});

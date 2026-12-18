@@ -58,6 +58,8 @@ type Service struct {
 
 	mu      sync.Mutex
 	flights map[string]*flight
+	// active counts the Merge and Retry calls in flight, for Busy.
+	active int
 }
 
 // New creates a service.
@@ -78,6 +80,8 @@ func New(cfg Config) *Service {
 // call, and a call that arrives while the first one runs waits for it. A refusal is an *Error and
 // nothing was merged. Once GitHub has merged, no failure undoes it: failed steps are in the result.
 func (s *Service) Merge(ctx context.Context, req Request) (Result, error) {
+	s.begin()
+	defer s.end()
 	s.mu.Lock()
 	if f, ok := s.flights[req.IdempotencyKey]; ok {
 		s.mu.Unlock()
@@ -99,6 +103,26 @@ func (s *Service) Merge(ctx context.Context, req Request) (Result, error) {
 	s.mu.Unlock()
 	close(f.done)
 	return f.res, f.err
+}
+
+// begin and end count the calls in flight.
+func (s *Service) begin() {
+	s.mu.Lock()
+	s.active++
+	s.mu.Unlock()
+}
+
+func (s *Service) end() {
+	s.mu.Lock()
+	s.active--
+	s.mu.Unlock()
+}
+
+// Busy reports whether a Merge or a Retry is in flight, which an app restart would cut off.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active > 0
 }
 
 func (s *Service) once(ctx context.Context, req Request) (Result, error) {
@@ -529,6 +553,8 @@ func DescribeJira(err error) string {
 // Retry repeats a failed transition. The transition must still be available for the ticket and
 // its stored fields must still satisfy it. The outcome is logged, and a success removes the retry.
 func (s *Service) Retry(ctx context.Context, id int64) (Step, error) {
+	s.begin()
+	defer s.end()
 	row, err := s.cfg.Store.Retry(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return Step{}, &Error{Code: CodeNotFound, Detail: "no such retry"}

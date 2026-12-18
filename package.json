@@ -14,9 +14,14 @@
     "version-check": "node scripts/check-version.mjs",
     "coverage-check": "bash scripts/check-coverage.sh",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "tauri": "tauri",
+    "desktop:sidecar": "node scripts/build-sidecar.mjs",
+    "desktop:dev": "pnpm desktop:sidecar && tauri dev",
+    "desktop:build": "pnpm desktop:sidecar && tauri build"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "@tauri-apps/cli": "2.13.1"
   }
 }

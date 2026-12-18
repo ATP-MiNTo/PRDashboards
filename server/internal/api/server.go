@@ -64,6 +64,8 @@ type Config struct {
 	Accounts Accounts
 	// Notifications is the HomeBase notification service; nil means it is off.
 	Notifications Notifications
+	// Updates is the in-app update service of the desktop app; nil means updates are not supported.
+	Updates Updates
 	// HomeBaseToken is the per-run hub token, used only as the HMAC key of POST /homebase/open. Empty
 	// leaves the route out. It is never logged, stored or returned.
 	HomeBaseToken string

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '@/api/queries';
 import { makeQueryClient } from '@/app/providers';
+import { availableUpdate } from '@/test-fixtures';
 import { EVENTS_CHANNEL, LEADER_LOCK, useSnapshotEvents } from './useSnapshotEvents';
 
 class FakeEventSource {
@@ -183,6 +184,28 @@ describe('with Web Locks and BroadcastChannel', () => {
 
     act(() => stream.emit('sync-status', running));
     for (const t of [a, b, c]) expect(t.client.getQueryData(keys.syncStatus)).toEqual(running);
+
+    // the update state is stored as it comes, in every tab, and nothing is refetched for it
+    const before = a.invalidate.mock.calls.length;
+    const update = availableUpdate();
+    act(() => stream.emit('update', update));
+    for (const t of [a, b, c]) expect(t.client.getQueryData(keys.update)).toEqual(update);
+    expect(a.invalidate.mock.calls.length).toBe(before);
+  });
+
+  it('ignores an update event that is not an update state', async () => {
+    const a = tab();
+    await flush();
+    act(() => FakeEventSource.all[0]!.emit('update', { state: 'available' }));
+    act(() =>
+      FakeEventSource.all[0]!.emit('update', {
+        supported: true,
+        state: 'idle',
+        current: '1.0.0',
+        entries: 'x',
+      }),
+    );
+    expect(a.client.getQueryData(keys.update)).toBeUndefined();
   });
 
   it('ignores a malformed event, and a message that is not one of ours', async () => {

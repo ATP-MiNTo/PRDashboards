@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PR Dashboards",
+  "mainBinaryName": "PR Dashboards",
+  "version": "2.12.0",
+  "identifier": "com.atpminto.prdashboards",
+  "build": {
+    "frontendDist": "../splash"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "app", "deb", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": ["binaries/prdash"],
+    "publisher": "ATP-MiNTo",
+    "copyright": "© 2026 ATP-MiNTo",
+    "category": "DeveloperTool",
+    "shortDescription": "Every open pull request in one local dashboard, linked to Jira",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    },
+    "windows": {
+      "wix": { "upgradeCode": "1b4e60ae-ee27-4e12-ba17-31e545dd829c" },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": { "type": "downloadBootstrapper" }
+    }
+  }
+}

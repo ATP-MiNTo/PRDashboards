@@ -6,6 +6,36 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.12.0] - 2026-12-17
+
+### Added
+
+- The desktop app with in-app updates. `prdash --desktop` runs the server as the sidecar of a desktop shell: no browser, one
+  JSON line on stdout when it is ready (`{"type":"ready","url":...}`), the shell's lines on stdin, a graceful stop when stdin
+  closes, and exit code 75 with `{"type":"running"}` when another copy is running. It never asks for a passphrase on stdin,
+  so it needs the OS keychain.
+- The update state, schedule and API in the app: `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` and
+  `PUT /api/update/pause`, and the `update` event on `/events`. A check runs 10 seconds after start and then every 24 hours
+  unless paused; a pause lasts until the next version is installed. An install waits while a merge, a transition or a refresh
+  is running.
+- The desktop shell, in `desktop/`: a Tauri 2 app for Windows (NSIS and MSI), macOS (DMG) and Linux (deb and AppImage) that runs the
+  server as its sidecar and shows the dashboard in its own window. The page gets no Tauri IPC. Links to GitHub and Jira open in the
+  system browser, and a sign-in may follow the provider's pages in the window. One copy runs at a time, closing the window quits
+  the app and the sidecar is always stopped with it. It checks for updates and installs them with signature checks against a public
+  key built into the app (under HomeBase it never installs). `homebase.json` gets a `desktop` block so HomeBase 0.14 or later
+  starts the installed app.
+- Release: the tag workflow creates a draft release with the Windows zip, builds the desktop installers on all three systems,
+  uploads the updater archives and signatures when `TAURI_SIGNING_PRIVATE_KEY` is set, writes `latest.json` and publishes. CI
+  builds the shell and the three bundles (`rust` and `desktop` jobs). `pnpm desktop:sidecar`, `desktop:dev` and `desktop:build`.
+- `pnpm version-check` also fails when the desktop shell's version (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`) differs from `VERSION`.
+- In the desktop app: an "Update available" button in the header, an Updates section in Settings (version, status, last
+  check, Check now, pause and resume) and an update dialog with the notes of every version since yours, "Update and restart",
+  "Pause auto-update" and "Later". Docs: [docs/features/updates.md](docs/features/updates.md).
+
+### Fixed
+
+- In desktop mode a line from the shell over 1 MiB is discarded with a warning and reading goes on, instead of shutting the app down.
+
 ## [2.11.0] - 2026-12-17
 
 ### Added

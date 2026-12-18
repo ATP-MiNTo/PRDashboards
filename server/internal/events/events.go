@@ -26,6 +26,8 @@ const (
 	Activity   = "activity"
 	// HistoryImport announces the progress and the end of the history import.
 	HistoryImport = "history-import"
+	// Update announces the state of the in-app update, with the payload of GET /api/update.
+	Update = "update"
 )
 
 // Options tune the hub. Zero fields take the defaults.

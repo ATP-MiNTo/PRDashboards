@@ -1,4 +1,4 @@
-import type { Snapshot, SnapshotPr, SnapshotTicket } from '@/api/client';
+import type { Snapshot, SnapshotPr, SnapshotTicket, UpdateState } from '@/api/client';
 
 export const NOW = Date.parse('2026-11-24T12:00:00Z');
 
@@ -77,4 +77,45 @@ export function snapshot(prs: SnapshotPr[], over: Partial<Snapshot> = {}): Snaps
     warnings: [],
     ...over,
   };
+}
+
+/** The state of the in-app update, idle and supported unless changed. */
+export function updateState(over: Partial<UpdateState> = {}): UpdateState {
+  return {
+    supported: true,
+    installable: true,
+    state: 'idle',
+    current: '2.12.0',
+    latest: null,
+    entries: [],
+    paused: false,
+    lastChecked: null,
+    message: '',
+    ...over,
+  };
+}
+
+/** An update to 2.14.0 with two entries of notes. */
+export function availableUpdate(over: Partial<UpdateState> = {}): UpdateState {
+  return updateState({
+    state: 'available',
+    latest: '2.14.0',
+    lastChecked: '2026-12-17T09:00:00Z',
+    entries: [
+      {
+        version: '2.14.0',
+        date: '2026-12-20',
+        groups: [
+          { title: 'Added', items: ['Dark icons', 'Search <b>by</b> author'] },
+          { title: 'Fixed', items: ['A crash on start'] },
+        ],
+      },
+      {
+        version: '2.13.0',
+        date: '',
+        groups: [{ title: 'Changed', items: ['Faster refresh'] }],
+      },
+    ],
+    ...over,
+  });
 }

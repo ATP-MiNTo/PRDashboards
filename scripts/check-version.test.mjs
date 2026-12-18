@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkAgainstBase, checkVersion, compareSemver } from './check-version.mjs';
+import { checkAgainstBase, checkDesktopVersions, checkVersion, compareSemver } from './check-version.mjs';
 
 const changelog = (...entries) => `# Changelog\n\nIntro.\n\n${entries.join('\n\n')}\n`;
 const entry = (v, date = '2026-11-24') => `## [${v}] - ${date}\n\n### Added\n\n- Things.`;
@@ -45,4 +45,20 @@ test('VERSION must move forward from the base', () => {
   assert.match(checkAgainstBase({ version: '0.1.0', baseVersion: '0.1.0', base: 'origin/main' })[0], /equals the version/);
   assert.match(checkAgainstBase({ version: '0.0.1', baseVersion: '0.1.0', base: 'origin/main' })[0], /lower than/);
   assert.deepEqual(checkAgainstBase({ version: '0.1.0', baseVersion: 'junk', base: 'origin/main' }), []);
+});
+
+test('the desktop shell versions must equal VERSION', () => {
+  const files = (conf, toml, lock) => ({
+    version: '2.12.0',
+    tauriConf: JSON.stringify({ productName: 'x', version: conf }),
+    cargoToml: `[package]\nname = "prdash-desktop"\nversion = "${toml}"\nedition = "2021"\n\n[dependencies]\nfoo = { version = "9.9.9" }\n`,
+    cargoLock: `[[package]]\nname = "other"\nversion = "9.9.9"\n\n[[package]]\nname = "prdash-desktop"\nversion = "${lock}"\n`,
+  });
+  assert.deepEqual(checkDesktopVersions(files('2.12.0', '2.12.0', '2.12.0')), []);
+  assert.match(checkDesktopVersions(files('2.11.0', '2.12.0', '2.12.0'))[0], /tauri\.conf\.json: version is 2\.11\.0 but VERSION is 2\.12\.0/);
+  assert.match(checkDesktopVersions(files('2.12.0', '2.11.0', '2.12.0'))[0], /Cargo\.toml: version is 2\.11\.0/);
+  assert.match(checkDesktopVersions(files('2.12.0', '2.12.0', '2.11.0'))[0], /Cargo\.lock: prdash-desktop is 2\.11\.0/);
+  assert.equal(checkDesktopVersions(files('1.0.0', '1.0.0', '1.0.0')).length, 3);
+  const bad = { ...files('2.12.0', '2.12.0', '2.12.0'), tauriConf: 'nope', cargoToml: '', cargoLock: '' };
+  assert.equal(checkDesktopVersions(bad).length, 3);
 });

@@ -17,6 +17,7 @@ tokens stay in an encrypted file only you can read, sealed with a key in your OS
 - [Requirements](#requirements)
 - [Run the app](#run-the-app)
 - [Windows](#windows)
+- [Install the desktop app](#install-the-desktop-app)
 - [First-time setup](#first-time-setup)
 - [User manual](#user-manual)
 - [Troubleshooting](#troubleshooting)
@@ -104,6 +105,43 @@ After the first start, use your browser's "Install app" (Chrome and Edge show it
 bar) to get a dock or taskbar icon. The installed app opens the dashboard in its own window. The
 server still has to be running, so start it with the script first. If it is not running, the
 window says so.
+
+## Install the desktop app
+
+The desktop app is the same dashboard in its own window, with its own server inside and in-app
+updates. Download the installer for your system from the
+[Releases page](https://github.com/ATP-MiNTo/PRDashboards/releases/latest). It needs your system's
+keychain (Windows Credential Manager, macOS Keychain, or a Secret Service such as GNOME Keyring or
+KWallet on Linux). It stores its data in `~/.prdashboards`, the same place as `scripts/start.sh`,
+so the two share your sign-ins and settings. Only one copy runs at a time: if the app says it is
+already running from `scripts/start.sh` or HomeBase, close that copy first.
+
+The installers are not signed with a paid certificate, so each system warns once.
+
+- **Windows.** Run `PR-Dashboards_<version>_x64-setup.exe`. It installs for your account only (no
+  administrator rights) and installs the WebView2 runtime if it is missing. SmartScreen may show
+  "Windows protected your PC": choose More info, then Run anyway. Uninstall it from Settings, Apps.
+  An `.msi` is there for managed installs.
+- **macOS** (Apple silicon, macOS 11 or later). Open `PR-Dashboards_<version>_aarch64.dmg` and drag
+  PR Dashboards to Applications. Gatekeeper says it cannot verify the developer: right-click the
+  app, choose Open, then Open again (or System Settings, Privacy & Security, Open Anyway). If macOS
+  says the app is damaged, remove the download flag and open it again:
+  `xattr -dr com.apple.quarantine "/Applications/PR Dashboards.app"`.
+- **Linux** (x86_64). On Debian or Ubuntu, `sudo apt install ./PR-Dashboards_<version>_amd64.deb`
+  installs the `pr-dashboards` command and a menu entry. The `.AppImage` needs no install: make it
+  executable (`chmod +x`) and run it. Only the AppImage updates itself; update the `.deb` by
+  installing the new one.
+
+Updates: the app checks GitHub Releases every 24 hours and shows an "Update available" button in the
+header. "Update and restart" downloads the new version, checks its signature and restarts. Settings
+has "Check now" and a pause. Releases from before the signing key was set up, and copies run by
+HomeBase, are never installed from inside the app.
+
+### With HomeBase
+
+HomeBase 0.14 or later starts the installed app instead of `scripts/start.sh` when it finds it
+(`homebase.json` names the installed paths). HomeBase never updates the app: install the new
+installer yourself, or update outside HomeBase, where the app installs updates itself.
 
 ## First-time setup
 
@@ -373,7 +411,12 @@ pnpm -C web test                # UI tests
 pnpm coverage-check             # 90% coverage gate for rules, linking, stacks and merge
 pnpm docs-check                 # feature docs, links and index
 pnpm e2e                        # Playwright against fake GitHub and Jira servers
+pnpm desktop:build              # the desktop app for this system (needs Rust, see below)
 ```
+
+The desktop shell is in `desktop/src-tauri` (Rust and Tauri 2). Run `pnpm desktop:dev` to try it, or
+`cargo test` there for its unit tests. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`,
+`libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev` and `patchelf`.
 
 [CLAUDE.md](CLAUDE.md) lists every command and the project rules. Each feature has its own doc in
 [docs/features/](docs/features/README.md), and a change to a feature updates that doc in the same
@@ -383,8 +426,27 @@ pull request.
 
 Merge a pull request that bumps `VERSION` to `X.Y.Z` and adds its `CHANGELOG.md` entry, then push
 the tag `vX.Y.Z` on the merge commit. The Release workflow checks that the tag equals `VERSION`,
-builds the Windows zip, writes `SHA256SUMS.txt` and creates the GitHub Release with the changelog
-entry as notes. Never move a published tag: fix forward with a new patch version.
+builds the Windows zip and `SHA256SUMS.txt`, creates the GitHub Release (a draft) with the changelog
+entry as notes, builds the desktop installers on Windows, macOS and Linux, uploads them, writes
+`latest.json` for the in-app updater and publishes the release. Never move a published tag: fix forward with a new patch version.
+
+### Setting up update signing
+
+The in-app update only installs files signed with the owner's key. Do this once, before the first
+release that should update itself:
+
+1. Generate a key pair: `pnpm tauri signer generate -w ~/.tauri/prdash.key` (choose a password).
+   Keep the private key file and the password safe. If you lose them, installed apps can never
+   update again.
+2. In the repository settings, Secrets and variables, Actions, add the secrets
+   `TAURI_SIGNING_PRIVATE_KEY` (the content of `~/.tauri/prdash.key`) and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Paste the public key (`~/.tauri/prdash.key.pub`) in place of `REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY`
+   in `desktop/src-tauri/tauri.updater.conf.json` and commit it. The release fails if the secret is
+   set and the placeholder is still there.
+
+Without the secret a release still publishes the installers, but not `latest.json`, so no
+installed app offers it as an update.
 
 ## License
 

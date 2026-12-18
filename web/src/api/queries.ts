@@ -20,6 +20,10 @@ import {
   getJiraOptions,
   getNotes,
   getNotifications,
+  getUpdate,
+  checkUpdate,
+  installUpdate,
+  putUpdatePause,
   getNotificationReceivers,
   putNotifications,
   getHistory,
@@ -65,6 +69,7 @@ import {
   type Snapshot,
   type SnapshotPr,
   type SyncStatus,
+  type UpdateState,
   type TicketLinks,
   type Settings,
 } from './client';
@@ -90,6 +95,7 @@ export const keys = {
   notes: ['notes'],
   notifications: ['notifications'],
   notificationReceivers: ['notificationReceivers'],
+  update: ['update'],
 } as const;
 
 export const useSyncStatus = () =>
@@ -118,6 +124,31 @@ export const useNotificationReceivers = (enabled: boolean) =>
 /** The receivers are not refetched: saving routes changes nothing about who can receive. */
 export const useSaveNotifications = () =>
   useAction((routes: NotificationRoutes) => putNotifications(routes), [keys.notifications]);
+
+/**
+ * The state of the in-app update. Read once and then kept by the `update` event of the event
+ * stream: no polling and no refetch on focus, because the server holds the state and only the
+ * desktop shell changes it.
+ */
+export const useUpdate = () =>
+  useQuery({
+    queryKey: keys.update,
+    queryFn: getUpdate,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+
+/** A mutation whose answer is the new update state, stored as it is (the event brings the same). */
+function useUpdateAction<TVars>(fn: (vars: TVars) => Promise<UpdateState>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: TVars) => fn(vars),
+    onSuccess: (state) => client.setQueryData(keys.update, state),
+  });
+}
+export const useCheckUpdate = () => useUpdateAction(() => checkUpdate());
+export const useInstallUpdate = () => useUpdateAction(() => installUpdate());
+export const usePauseUpdate = () => useUpdateAction((paused: boolean) => putUpdatePause(paused));
 
 export const useSetup = () => useQuery({ queryKey: keys.setup, queryFn: getSetup });
 

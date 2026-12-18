@@ -1,6 +1,7 @@
 // Version guard (see docs/TECH_SPEC.md section 14).
 // Checks VERSION is semver, CHANGELOG.md leads with its dated entry, and, with --base <ref>, that
-// VERSION moved forward from the base branch.
+// VERSION moved forward from the base branch. The desktop shell's version (tauri.conf.json,
+// Cargo.toml, Cargo.lock) must equal VERSION.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -55,6 +56,39 @@ export function checkVersion({ version, changelog }) {
   return problems;
 }
 
+/**
+ * Returns a list of problems when the desktop shell's version differs from VERSION: Tauri takes the
+ * app version from tauri.conf.json (it cannot read VERSION), and cargo needs Cargo.toml and
+ * Cargo.lock to agree with it.
+ */
+export function checkDesktopVersions({ version, tauriConf, cargoToml, cargoLock }) {
+  const problems = [];
+  let confVersion;
+  try {
+    confVersion = JSON.parse(tauriConf).version;
+  } catch {
+    problems.push('desktop/src-tauri/tauri.conf.json: not valid JSON');
+  }
+  if (confVersion !== undefined && confVersion !== version) {
+    problems.push(
+      `desktop/src-tauri/tauri.conf.json: version is ${String(confVersion)} but VERSION is ${version}`,
+    );
+  }
+  const toml = /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/ms.exec(cargoToml)?.[1];
+  if (toml !== version) {
+    problems.push(
+      `desktop/src-tauri/Cargo.toml: version is ${toml ?? 'missing'} but VERSION is ${version}`,
+    );
+  }
+  const lock = /name = "prdash-desktop"\r?\nversion = "([^"]+)"/.exec(cargoLock)?.[1];
+  if (lock !== version) {
+    problems.push(
+      `desktop/src-tauri/Cargo.lock: prdash-desktop is ${lock ?? 'missing'} but VERSION is ${version}`,
+    );
+  }
+  return problems;
+}
+
 /** Returns a list of problems when VERSION did not move forward from the base branch. */
 export function checkAgainstBase({ version, baseVersion, base }) {
   if (!SEMVER.test(baseVersion)) return [];
@@ -93,6 +127,15 @@ function main() {
   const version = readFileSync(join(root, 'VERSION'), 'utf8').trim();
   const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
   const problems = checkVersion({ version, changelog });
+  const desktop = join(root, 'desktop', 'src-tauri');
+  problems.push(
+    ...checkDesktopVersions({
+      version,
+      tauriConf: readFileSync(join(desktop, 'tauri.conf.json'), 'utf8'),
+      cargoToml: readFileSync(join(desktop, 'Cargo.toml'), 'utf8'),
+      cargoLock: readFileSync(join(desktop, 'Cargo.lock'), 'utf8'),
+    }),
+  );
   if (base) {
     const baseVersion = baseVersionOf(base);
     if (baseVersion !== null) problems.push(...checkAgainstBase({ version, baseVersion, base }));
