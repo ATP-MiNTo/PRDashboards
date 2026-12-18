@@ -453,3 +453,39 @@ func TestOpenPathWithSpaceAndNonASCII(t *testing.T) {
 		t.Fatalf("database not created at the requested path: %v", err)
 	}
 }
+
+func TestUpdatePausedVersionRoundTripAndStaysApartFromSettings(t *testing.T) {
+	s, _, _ := open(t)
+	ctx := context.Background()
+	if v, err := s.UpdatePausedVersion(ctx); err != nil || v != "" {
+		t.Fatalf("never saved: %q, %v", v, err)
+	}
+	if err := s.SaveUpdatePausedVersion(ctx, "2.12.0"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.UpdatePausedVersion(ctx); err != nil || v != "2.12.0" {
+		t.Fatalf("read back %q, %v", v, err)
+	}
+	if err := s.SaveUpdatePausedVersion(ctx, "2.13.0"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.UpdatePausedVersion(ctx); v != "2.13.0" {
+		t.Fatalf("overwrite: %q", v)
+	}
+	if err := s.PutSettings(ctx, store.DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.UpdatePausedVersion(ctx); v != "2.13.0" {
+		t.Fatalf("saving settings dropped the key: %q", v)
+	}
+	if err := s.SaveUpdatePausedVersion(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = s.Write(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRow(`SELECT count(*) FROM settings WHERE key = 'update.paused_at_version'`).Scan(&n)
+	})
+	if v, _ := s.UpdatePausedVersion(ctx); v != "" || n != 0 {
+		t.Fatalf("not removed: %q, %d rows", v, n)
+	}
+}

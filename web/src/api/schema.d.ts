@@ -737,6 +737,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of the in-app update of the desktop app
+         * @description supported is true only when the app runs as the desktop app (the shell checks for and installs updates; this app holds the state). installable is false when HomeBase runs the app. entries are the released versions newer than current up to latest, newest first, from the update notes the shell passed on; they are empty unless an update is available. No outside call.
+         */
+        get: operations["getUpdate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the shell to check for an update now
+         * @description Works also while the automatic checks are paused. While a check or an install runs it changes nothing. The answer is the state right after the request; the result arrives in the update event on /events. 409 update_unsupported when the app is not the desktop app.
+         */
+        post: operations["checkUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the shell to install the available update and restart
+         * @description 409 update_unsupported (not the desktop app), update_not_installable (HomeBase runs the app), update_none (no update is available) or update_busy (a merge, a transition or a refresh is running, or an install has already started).
+         */
+        post: operations["installUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pause or resume the automatic update checks
+         * @description A pause lasts until a newer version of the app runs. 409 update_unsupported when the app is not the desktop app.
+         */
+        put: operations["putUpdatePause"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity": {
         parameters: {
             query?: never;
@@ -822,6 +902,33 @@ export interface components {
         };
         NotificationReceivers: {
             receivers: components["schemas"]["NotificationReceiver"][];
+        };
+        UpdateGroup: {
+            title: string;
+            items: string[];
+        };
+        UpdateEntry: {
+            version: string;
+            /** @description YYYY-MM-DD, or empty when the notes have none. */
+            date: string;
+            groups: components["schemas"]["UpdateGroup"][];
+        };
+        UpdateState: {
+            supported: boolean;
+            installable: boolean;
+            /** @enum {string} */
+            state: "idle" | "checking" | "none" | "available" | "installing" | "error";
+            current: string;
+            latest: string | null;
+            entries: components["schemas"]["UpdateEntry"][];
+            paused: boolean;
+            /** Format: date-time */
+            lastChecked: string | null;
+            /** @description A short text, set only in the error state. */
+            message: string;
+        };
+        UpdatePauseRequest: {
+            paused: boolean;
         };
         ClientCredentials: {
             clientId: string;
@@ -1452,7 +1559,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken or homebase_disabled). */
+        /** @description The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken, homebase_disabled, update_unsupported, update_not_installable, update_none or update_busy). */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -2657,6 +2764,93 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             502: components["responses"]["BadGateway"];
+        };
+    };
+    getUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+        };
+    };
+    checkUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The check was asked for (or is already running). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    installUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    putUpdatePause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePauseRequest"];
+            };
+        };
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            409: components["responses"]["Conflict"];
         };
     };
     getActivity: {

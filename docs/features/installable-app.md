@@ -1,12 +1,14 @@
 # Installable app (PWA)
 
-Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) section 4.3. Related: [app-shell.md](app-shell.md), [security.md](security.md), [theme.md](theme.md).
+Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) section 4.3. Related: [app-shell.md](app-shell.md), [security.md](security.md), [theme.md](theme.md), [desktop-app.md](desktop-app.md).
 
 ## Purpose
 
 The browser's "Install app" adds a dock or taskbar icon that opens the dashboard in its own
 window. When the server is not running, the window shows a page that says to run
 `scripts/start.sh`. The installed app uses the same persistent session cookie as the browser.
+
+The PWA and the desktop app ([desktop-app.md](desktop-app.md)) are different things. The PWA is a browser window that needs the server started by hand. The desktop app is a program that starts its own server and has its own window and updates. The page is the same, and the service worker and the manifest are served to both; the desktop window has no install prompt to show.
 
 ## Data model
 

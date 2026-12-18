@@ -149,7 +149,7 @@ sequenceDiagram
 
 - `rules`, `linking`, `stacks` and the merge method resolver are pure: no network, no database, no
   clock. Time is passed in.
-- Only `github`, `jira`, `auth` and `homebase` make outbound calls, all through `netguard`. `homebase` talks to one loopback address, the HomeBase notification hub, and only when HomeBase started the app with one ([features/homebase-notifications.md](features/homebase-notifications.md)). Only `store` touches SQLite.
+- Only `github`, `jira`, `auth` and `homebase` make outbound calls, all through `netguard`. `homebase` talks to one loopback address, the HomeBase notification hub, and only when HomeBase started the app with one ([features/homebase-notifications.md](features/homebase-notifications.md)). Only `store` touches SQLite. The `update` package makes no outside call at all: the desktop shell does, and tells the app over the sidecar's stdout and stdin ([features/updates.md](features/updates.md)). The Rust shell (`desktop/`) makes exactly one kind of outbound call, the signed update check and download from this repository's GitHub Releases, and gives the page no Tauri IPC ([features/desktop-app.md](features/desktop-app.md)).
 - The web app talks only to `/api/*` and `/events` on its own origin. One `EventSource` serves all the tabs of a browser: a tab elected with a Web Lock reads `/events` and rebroadcasts the events to the others ([command-table.md](features/command-table.md)).
 - `api/openapi.yaml` is the contract. Go and TS types are generated from it and never edited by
   hand.
@@ -189,6 +189,8 @@ sequenceDiagram
 | HomeBase notifications | [features/homebase-notifications.md](features/homebase-notifications.md) | Built |
 | Theme | [features/theme.md](features/theme.md) | Built |
 | Installable app (PWA) | [features/installable-app.md](features/installable-app.md) | Built |
+| In-app updates and the desktop mode | [features/updates.md](features/updates.md) | Built |
+| Desktop app (Tauri shell) | [features/desktop-app.md](features/desktop-app.md) | Partial |
 
 Each doc is added, from the template in [features/README.md](features/README.md), in the PR that
 builds the feature. Every feature of v1 is built.

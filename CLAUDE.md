@@ -9,6 +9,7 @@ tickets, with merge and Jira status sync. Background: [docs/PRD.md](docs/PRD.md)
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
 - `server/` - Go module. `cmd/prdash` (main), `internal/{api,auth,secrets,store,github,jira,homebase,linking,stacks,rules,merge,poller,events,netguard,fake,fsutil}`.
 - `web/` - Next.js static export (React, TypeScript, TanStack Query), embedded into the binary.
+- `desktop/` - the Tauri 2 desktop shell (`src-tauri/`, Rust, package `prdash-desktop`). It runs `prdash --desktop` as a sidecar and shows the page in a window.
 - `e2e/` - Playwright specs for boundary flows only.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd` and check scripts.
 - `docs/` - PRD, tech spec, architecture and one doc per feature in `docs/features/`.
@@ -36,6 +37,10 @@ pnpm docs-check                 # feature docs, links, index
 pnpm version-check              # VERSION and CHANGELOG; add `--base origin/main` to compare
 pnpm test:scripts               # tests of the check scripts
 pnpm e2e                        # build the e2e binary (fake GitHub and Atlassian) and run Playwright
+pnpm desktop:sidecar            # build the Go sidecar into desktop/src-tauri/binaries (--target <triple>)
+pnpm desktop:dev                # sidecar, then the shell in dev mode
+pnpm desktop:build              # sidecar, then the bundles for this system (pnpm tauri build --bundles deb ...)
+( cd desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test )   # shell checks (Linux needs WebKitGTK dev packages)
 ```
 
 `pnpm e2e` builds the web export and `bin/prdash-e2e` (`-tags e2e`), starts it with `--fake` and runs
@@ -53,6 +58,7 @@ the Playwright specs in `e2e/` with Chromium from `PW_CHROMIUM_PATH` (else
 - No generic proxy endpoint. Outbound calls only through `netguard`.
 - No `dangerouslySetInnerHTML`. Build links from validated parts.
 - Test fakes only behind the `e2e` build tag.
+- The desktop shell makes exactly one kind of outbound call, the updater check and download from this repository's GitHub Releases, and installs only signed artifacts. The page has no Tauri IPC: no capabilities, no `withGlobalTauri`, no plugin command for it. The window loads only `http://127.0.0.1:<port>`; other links open in the system browser.
 
 ## Calls and storage
 
@@ -64,7 +70,7 @@ the Playwright specs in `e2e/` with Chromium from `PW_CHROMIUM_PATH` (else
 ## Package boundaries
 
 `rules`, `linking`, `stacks` and the merge method resolver are pure: no network, no database, no
-clock. Only `github`, `jira`, `auth` and `homebase` make outbound calls (all through `netguard`; `homebase` only to the HomeBase hub on one loopback address). Only `store` touches SQLite.
+clock. Only `github`, `jira`, `auth` and `homebase` make outbound calls (all through `netguard`; `homebase` only to the HomeBase hub on one loopback address). Only `store` touches SQLite. The Rust shell (`desktop/`) is the one place outside these Go packages that makes an outbound call, and only the update check ([docs/features/desktop-app.md](docs/features/desktop-app.md)).
 
 ## Testing
 
@@ -77,7 +83,7 @@ clock. Only `github`, `jira`, `auth` and `homebase` make outbound calls (all thr
 ## Versioning
 
 Every merged change bumps `VERSION` and adds a dated entry to `CHANGELOG.md`. No "Unreleased"
-section.
+section. `desktop/src-tauri/tauri.conf.json`, `Cargo.toml` and `Cargo.lock` carry the same version (`pnpm version-check` fails otherwise).
 
 ## Commits and pull requests
 

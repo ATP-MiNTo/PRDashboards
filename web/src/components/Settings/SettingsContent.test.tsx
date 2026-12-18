@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { pr, snapshot } from '@/test-fixtures';
+import { pr, snapshot, updateState } from '@/test-fixtures';
 import { renderWithClient } from '@/test-utils';
 
 const api = vi.hoisted(() => ({
@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   revokeAllSessions: vi.fn(),
   retryTransition: vi.fn(),
   dismissRetry: vi.fn(),
+  getUpdate: vi.fn(),
   getNotifications: vi.fn(),
   getNotificationReceivers: vi.fn(),
   putNotifications: vi.fn(),
@@ -60,6 +61,7 @@ beforeEach(() => {
   api.getRules.mockResolvedValue({ rules: [] });
   api.getJiraOptions.mockResolvedValue({ statuses: [], projects: [] });
   api.getNotifications.mockResolvedValue({ enabled: false, routes: { main: null, types: {} } });
+  api.getUpdate.mockResolvedValue(updateState({ supported: false }));
 });
 
 const show = (onOpenRules: () => void = () => {}) =>
@@ -188,6 +190,26 @@ describe('SettingsContent', () => {
       await waitFor(() => expect(api.putSettings).toHaveBeenCalled());
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the settings.');
     });
+  });
+});
+
+describe('Updates section', () => {
+  it('is not shown outside the desktop app', async () => {
+    show();
+    await within(document.body).findByRole('region', { name: 'Polling' });
+    await waitFor(() => expect(api.getUpdate).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'Updates' })).toBeNull();
+  });
+
+  it('is shown in the desktop app, after the polling', async () => {
+    api.getUpdate.mockResolvedValue(updateState({ state: 'none' }));
+    show();
+    const updates = await screen.findByRole('region', { name: 'Updates' });
+    expect(within(updates).getByText('Version 2.12.0')).toBeInTheDocument();
+    const polling = screen.getByRole('region', { name: 'Polling' });
+    expect(
+      polling.compareDocumentPosition(updates) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 

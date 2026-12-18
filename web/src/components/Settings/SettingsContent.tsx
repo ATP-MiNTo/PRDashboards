@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useNotifications, useSaveSettings, useSettings } from '@/api/queries';
+import { useNotifications, useSaveSettings, useSettings, useUpdate } from '@/api/queries';
 import type { Settings } from '@/api/client';
 import { POLL_SAVE_MS, POLLING_STEPS, pollingLabel, stepPolling } from '@/lib/polling';
 import { NotificationsSection } from './NotificationsSection';
 import { RepositoriesSection } from './RepositoriesSection';
+import { UpdatesSection } from '../Update/UpdatesSection';
 import styles from './Settings.module.css';
 
 /** A wheel turns the field at most this often, so a trackpad does not run through every value at once. */
@@ -138,7 +139,7 @@ function PollingSection({ onOpenRules }: { onOpenRules: () => void }) {
 
 /**
  * The Settings sections, shown in the left sidebar: the repositories, the polling with the button
- * for the status sync rules, and, when HomeBase runs this app, the notifications. The theme is the sun and moon button in the header. The rules, the repository settings and the accounts open in their own dialogs.
+ * for the status sync rules, in the desktop app the updates, and, when HomeBase runs this app, the notifications. The theme is the sun and moon button in the header. The rules, the repository settings and the accounts open in their own dialogs.
  */
 export function SettingsContent({
   onOpenRules,
@@ -152,10 +153,13 @@ export function SettingsContent({
 }) {
   // The section exists only when HomeBase started this app with a notification hub.
   const notifications = useNotifications().data;
+  // The Updates section exists only in the desktop app.
+  const updates = useUpdate().data;
   return (
     <div className={styles.body}>
       <RepositoriesSection off={off} onOff={onOff} />
       <PollingSection onOpenRules={onOpenRules} />
+      {updates?.supported && <UpdatesSection />}
       {notifications?.enabled && <NotificationsSection routes={notifications.routes} />}
     </div>
   );

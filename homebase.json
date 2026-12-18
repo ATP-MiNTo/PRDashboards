@@ -10,5 +10,10 @@
   "health": "/",
   "open": "/homebase/open",
   "requires": { "go": ">=1.26", "node": ">=22", "pnpm": ">=10" },
+  "desktop": {
+    "windows": "%LOCALAPPDATA%\\PR Dashboards\\PR Dashboards.exe",
+    "macos": "/Applications/PR Dashboards.app/Contents/MacOS/PR Dashboards",
+    "linux": "/usr/bin/pr-dashboards"
+  },
   "port": 4317
 }

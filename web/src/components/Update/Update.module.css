@@ -1,0 +1,113 @@
+/* The update dialog, the header button and the Settings section. */
+
+/* The notes scroll inside the dialog, which scrolls as a whole when the screen is short. */
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 0.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid oklch(var(--bc) / 0.12);
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.entryHead {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.groupHead {
+  margin: 0;
+  color: var(--eyebrow);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  margin: 1rem 0 0;
+  font-weight: 600;
+}
+
+/* The blue primary button of the dialog, the size of the design's footer buttons. */
+.primary {
+  composes: ui-btn from global;
+  min-height: 3rem;
+  padding: 0 1rem;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: oklch(var(--pc));
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+button.primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: oklch(var(--pc));
+}
+
+button.primary:disabled {
+  border-color: var(--btn-off-line);
+  background: var(--btn-off-bg);
+  color: var(--btn-off-fg);
+}
+
+/* The header circle: the dot sits on its top right corner. */
+.headerButton {
+  position: relative;
+}
+
+.dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--surface);
+  border-radius: 9999px;
+  background: var(--accent);
+}
+
+/* Settings section. */
+.line {
+  margin: 0;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}

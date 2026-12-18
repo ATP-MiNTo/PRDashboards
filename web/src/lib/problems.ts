@@ -33,6 +33,11 @@ const MESSAGES: Record<string, string> = {
   body_required: 'Write a comment first. GitHub needs one to request changes.',
   review_rejected: 'GitHub did not accept the review.',
   not_draft: 'This pull request is not a draft any more.',
+  update_unsupported: 'Updates are only available in the desktop app.',
+  update_not_installable:
+    "This copy cannot install updates. Quit HomeBase's copy and open the app on its own.",
+  update_none: 'No update is available.',
+  update_busy: 'A merge, a transition or a refresh is running. Try the update again in a moment.',
 };
 
 /** Codes whose server detail is shown, as plain text, because it names what the person must change. */

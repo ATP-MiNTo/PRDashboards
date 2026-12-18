@@ -1,6 +1,6 @@
 # App shell, launch and session
 
-Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) sections 3, 4 and 8.3. Related: [security.md](security.md), [storage.md](storage.md), [auth.md](auth.md).
+Status: Built. PRD: [PRD.md](../PRD.md). Spec: [TECH_SPEC.md](../TECH_SPEC.md) sections 3, 4 and 8.3. Related: [security.md](security.md), [storage.md](storage.md), [auth.md](auth.md), [desktop-app.md](desktop-app.md), [updates.md](updates.md).
 
 ## Purpose
 
@@ -27,12 +27,14 @@ Differences from the spec:
   `session.key` file from an earlier version is imported once and deleted.
 - API schemas (from [api/openapi.yaml](../../api/openapi.yaml)): `CreateSessionRequest`
   `{launchToken}`, `Session` `{csrfToken, expiresAt, version}`, `Problem`.
-- Flags: `--port` (default 4317), `--data-dir`, `--no-browser`, `--version` (prints the stamped version, `dev` when unstamped, and exits) and `--fake` in the e2e build only.
+- Flags: `--port` (default 4317), `--data-dir`, `--no-browser`, `--desktop` (run as the sidecar of the desktop app, see below), `--version` (prints the stamped version, `dev` when unstamped, and exits) and `--fake` in the e2e build only.
+- `--desktop`: the Tauri shell starts the binary and shows `http://127.0.0.1:<port>` in a WebView ([updates.md](updates.md)). It implies no browser and no "Open <url>" line. Logs go to stderr, and stdout carries only JSON protocol lines: `{"type":"ready","url":"http://127.0.0.1:<port>/auth/launch#t=<token>"}` once after the listener is up (the launch token goes only to the parent process), and `{"type":"running"}` when another instance holds the lock (then exit code 75 and nothing is opened). stdin carries the shell's lines; its end or a read error is a graceful shutdown. The secrets backend never prompts in this mode: without an OS keychain the start fails (exit 1) saying the desktop app needs it. `HOMEBASE=1` is read as before. Without the flag nothing changes.
+- The desktop app ([desktop-app.md](desktop-app.md)) is a second way to start the same binary: the Tauri shell runs it with `--desktop --port N` and shows the page in its own window instead of a browser tab. The launch URL from the `ready` line goes only to the shell, and the page exchanges its token as in the browser.
 - [homebase.json](../../homebase.json): HomeBase app protocol 1. Id `prdash`, branch `main`, the
   start script for macOS and Linux (`bash scripts/start.sh`) and Windows
   (`cmd /c scripts\start.cmd`), health path `/`, Go 1.26, Node 22 and pnpm 10, and the fixed
   `port` 4317, so HomeBase does not proxy it and opens `http://127.0.0.1:4317`, and `open`
-  `/homebase/open`, the path HomeBase posts to for a signed-in link ([auth.md](auth.md)).
+  `/homebase/open`, the path HomeBase posts to for a signed-in link ([auth.md](auth.md)), and the `desktop` block with the installed program's path per OS (`%LOCALAPPDATA%\PR Dashboards\PR Dashboards.exe`, `/Applications/PR Dashboards.app/Contents/MacOS/PR Dashboards`, `/usr/bin/pr-dashboards`), so HomeBase 0.14 or later starts the installed app instead of `scripts/start.sh` when it is there ([desktop-app.md](desktop-app.md)).
 - `VERSION` is stamped into the binary with `-ldflags "-X main.version=..."` and returned as
   `Session.version`.
 - Releases: pushing the tag `vX.Y.Z` runs [release.yml](../../.github/workflows/release.yml). It fails unless the tag equals
@@ -51,6 +53,7 @@ Server:
 - [server/cmd/prdash/datadir.go](../../server/cmd/prdash/datadir.go): `expandHome`, `prepareDataDir` and `checkPrivateFiles`.
 - [server/cmd/prdash/fake_e2e.go](../../server/cmd/prdash/fake_e2e.go): `--fake` (e2e build tag only).
 - [server/cmd/prdash/browser.go](../../server/cmd/prdash/browser.go): `browserCommand` and `openBrowser` (no shell).
+- [server/cmd/prdash/desktop.go](../../server/cmd/prdash/desktop.go): `--desktop`: the mutex-protected line writer, the stdin reader, `errAlreadyRunning` (`main` maps it to exit 75). The protocol is in [updates.md](updates.md).
 - [server/web.go](../../server/web.go): `go:embed` of `server/web/`, filled by the web build. Only `.gitkeep` is committed.
 - [server/internal/api/static.go](../../server/internal/api/static.go): static UI server and the "UI not built" page.
 - [server/internal/api/server.go](../../server/internal/api/server.go): `New`, handlers.
@@ -89,7 +92,7 @@ Scripts and CI:
 2. `run`: expand the data dir, `prepareDataDir` (create 0700, refuse a group- or world-writable
    dir on POSIX), take the lock with `flock`, then `checkPrivateFiles` (refuse a `session.key`,
    `secrets.enc` or `data.db` that group or others can access, naming the `chmod 600` to run).
-3. Lock held by another instance: `openRunning` reads the port and token from `launch.token` and
+3. Lock held by another instance: with `--desktop` the app writes `{"type":"running"}` to stdout and exits with code 75, opening nothing. Otherwise `openRunning` reads the port and token from `launch.token` and
    opens `http://127.0.0.1:<port>/auth/launch#t=<token>` (or prints it with `--no-browser`), exit
    0. The port comes from the file, so a second start without `--port` still finds an instance on
    another port.
@@ -147,6 +150,7 @@ None.
 
 ## Tests
 
+- [server/cmd/prdash/desktop_test.go](../../server/cmd/prdash/desktop_test.go): `--desktop` ([updates.md](updates.md)).
 - [server/cmd/prdash/main_test.go](../../server/cmd/prdash/main_test.go): flags, data dir modes, private file refusal, browser commands, start, shutdown cleanup, second instance reading the port from the launch file, busy port (`isAddrInUse`, also on Windows), `--version`, shutdown timeout, bind address, server timeouts, restart with sessions kept, legacy key import, no-terminal exit, file backend.
 - [e2e/](../../e2e/playwright.config.ts): Playwright specs, see [auth.md](auth.md).
 - [server/internal/api/static_test.go](../../server/internal/api/static_test.go): static serving, redirect, 404 page, empty embed fallback.

@@ -29,6 +29,7 @@ import (
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/review"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/secrets"
 	"github.com/ATP-MiNTo/PRDashboards/server/internal/store"
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/update"
 )
 
 const oauthPort = 4317
@@ -43,6 +44,8 @@ type env struct {
 	prompt secrets.Prompter
 	// getenv reads the environment variables HomeBase sets (the hub address and token). Nil reads none.
 	getenv func(string) string
+	// stdin is the pipe from the desktop shell, read only with --desktop.
+	stdin io.Reader
 }
 
 // Environment variables HomeBase sets for an app it runs ("notifications protocol", v1).
@@ -123,6 +126,17 @@ func launchURL(port int, token string) string {
 }
 
 func run(ctx context.Context, o options, e env) error {
+	// In desktop mode stdout carries only protocol lines, and the shell closing stdin stops the app.
+	var shell *lineWriter
+	cancelRun := func() {}
+	if o.desktop {
+		if e.stdin == nil {
+			return errors.New("--desktop needs the shell on stdin")
+		}
+		shell = newLineWriter(e.stdout)
+		ctx, cancelRun = context.WithCancel(ctx)
+		defer cancelRun()
+	}
 	dir, err := expandHome(o.dataDir)
 	if err != nil {
 		return fmt.Errorf("resolve data dir: %w", err)
@@ -137,6 +151,12 @@ func run(ctx context.Context, o options, e env) error {
 		return fmt.Errorf("lock data dir: %w", err)
 	}
 	if !locked {
+		if o.desktop {
+			if err := shell.Write(typeMsg{Type: msgRunning}); err != nil {
+				return fmt.Errorf("write to the shell: %w", err)
+			}
+			return errAlreadyRunning
+		}
 		return openRunning(dir, o, e)
 	}
 	defer func() { _ = lock.Unlock() }()
@@ -153,7 +173,11 @@ func run(ctx context.Context, o options, e env) error {
 	}
 	defer func() { _ = ln.Close() }()
 
-	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(e.stdout, nil)))
+	logOut := e.stdout
+	if o.desktop {
+		logOut = e.stderr
+	}
+	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(logOut, nil)))
 	if o.port != oauthPort {
 		log.Warn("OAuth callbacks need port 4317; sign-in will not work on this port", "port", o.port)
 	}
@@ -174,7 +198,11 @@ func run(ctx context.Context, o options, e env) error {
 		sec, endpoints, githubAPI, jiraAPI = fake.Secrets, fake.Endpoints, fake.GitHubAPI, fake.JiraAPI
 	} else {
 		var backend string
-		if sec, backend, err = secrets.Open(dir, e.rand, e.prompt, log); err != nil {
+		prompt := e.prompt
+		if o.desktop {
+			prompt = func(bool) ([]byte, error) { return nil, errDesktopNoKeychain }
+		}
+		if sec, backend, err = secrets.Open(dir, e.rand, prompt, log); err != nil {
 			return fmt.Errorf("secrets: %w", err)
 		}
 		log.Info("secrets backend", "backend", backend)
@@ -265,6 +293,23 @@ func run(ctx context.Context, o options, e env) error {
 		Refresh:  func([]string) { snapshots.TriggerAfterAction(nil) },
 		Log:      log,
 	})
+	updOpts := update.Options{
+		Supported:   o.desktop,
+		Installable: !startedByHomeBase(e),
+		Current:     e.version,
+		Store:       db,
+		Publisher:   hub,
+		Busy:        []func() bool{merger.Busy, func() bool { return snapshots.Status().Running }},
+		Log:         log,
+		Clock:       e.clock,
+	}
+	if o.desktop {
+		updOpts.Shell = shellLink{out: shell}
+	}
+	updates := update.New(updOpts)
+	if err := updates.Load(ctx); err != nil {
+		return fmt.Errorf("load update state: %w", err)
+	}
 	handler, err := api.New(api.Config{
 		Port:          o.port,
 		Version:       e.version,
@@ -278,6 +323,7 @@ func run(ctx context.Context, o options, e env) error {
 		Jira:          jiraClient,
 		Accounts:      acc,
 		Notifications: notifier,
+		Updates:       updates,
 		HomeBaseToken: homeBaseOpenKey(e, hubAPI != nil),
 		Events:        hub,
 		Web:           webui.WebFS(),
@@ -323,11 +369,33 @@ func run(ctx context.Context, o options, e env) error {
 		<-rotated
 	}()
 
+	updCtx, stopUpd := context.WithCancel(ctx)
+	updated := make(chan struct{})
+	go func() {
+		defer close(updated)
+		updates.Run(updCtx)
+	}()
+	defer func() {
+		stopUpd()
+		<-updated
+	}()
+
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 
 	url := launchURL(o.port, launcher.Current())
-	if o.noBrowser {
+	if o.desktop {
+		// The shell closing stdin (or a read error) ends the run like a signal does.
+		go func() {
+			if err := readShell(e.stdin, updates, log); err != nil {
+				log.Warn("reading the shell failed", "err", err.Error())
+			}
+			cancelRun()
+		}()
+		if err := shell.Write(readyMsg{Type: msgReady, URL: url}); err != nil {
+			return fmt.Errorf("write to the shell: %w", err)
+		}
+	} else if o.noBrowser {
 		announce(e, url)
 	} else if err := e.open(url); err != nil {
 		fmt.Fprintf(e.stderr, "Could not open the browser (%v). Open %s\n", err, url)

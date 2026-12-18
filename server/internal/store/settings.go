@@ -137,3 +137,31 @@ func (s *Store) SaveNotificationRoutes(ctx context.Context, raw []byte) error {
 		return err
 	})
 }
+
+const keyUpdatePausedVersion = "update.paused_at_version"
+
+// UpdatePausedVersion returns the app version at which the automatic update checks were paused, or
+// "" when they are not paused.
+func (s *Store) UpdatePausedVersion(ctx context.Context) (string, error) {
+	var v string
+	err := s.r.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, keyUpdatePausedVersion).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SaveUpdatePausedVersion stores the version at which the checks were paused. An empty version
+// removes the key.
+func (s *Store) SaveUpdatePausedVersion(ctx context.Context, version string) error {
+	return s.Write(ctx, func(tx *sql.Tx) error {
+		if version == "" {
+			_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, keyUpdatePausedVersion)
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+			keyUpdatePausedVersion, version)
+		return err
+	})
+}

@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBEQTAyODQ2OEE0QTJGQUUKUldTdUwwcUtSaWlnRFVpelhXZGZPblFzVWpVTW1qaVg5T2drVHZrbWNmOHBjdzltODVpaVlQcDAK",
+      "endpoints": [
+        "https://github.com/ATP-MiNTo/PRDashboards/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

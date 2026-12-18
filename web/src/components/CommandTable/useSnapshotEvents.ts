@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { HistoryImport, SyncStatus } from '@/api/client';
+import type { HistoryImport, SyncStatus, UpdateState } from '@/api/client';
 import { keys } from '@/api/queries';
 
 /** The Web Lock one tab holds while it owns the event stream. */
@@ -13,6 +13,7 @@ type Message =
   | { type: 'activity' }
   | { type: 'sync-status'; data: SyncStatus }
   | { type: 'history-import'; data: HistoryImport }
+  | { type: 'update'; data: UpdateState }
   /** A tab that just joined asks for the last sync status, which the server replays only to the stream's owner. */
   | { type: 'hello' };
 
@@ -24,12 +25,24 @@ function isHistoryImport(v: unknown): v is HistoryImport {
   return typeof v === 'object' && v !== null && typeof (v as HistoryImport).state === 'string';
 }
 
+function isUpdateState(v: unknown): v is UpdateState {
+  if (typeof v !== 'object' || v === null) return false;
+  const u = v as UpdateState;
+  return (
+    typeof u.supported === 'boolean' &&
+    typeof u.state === 'string' &&
+    typeof u.current === 'string' &&
+    Array.isArray(u.entries)
+  );
+}
+
 function parseMessage(v: unknown): Message | null {
   if (typeof v !== 'object' || v === null) return null;
   const m = v as { type?: unknown; data?: unknown };
   if (m.type === 'snapshot' || m.type === 'activity' || m.type === 'hello') return { type: m.type };
   if (m.type === 'sync-status' && isSyncStatus(m.data)) return { type: m.type, data: m.data };
   if (m.type === 'history-import' && isHistoryImport(m.data)) return { type: m.type, data: m.data };
+  if (m.type === 'update' && isUpdateState(m.data)) return { type: m.type, data: m.data };
   return null;
 }
 
@@ -53,6 +66,9 @@ function apply(client: QueryClient, m: Message): void {
     case 'sync-status':
       client.setQueryData(keys.syncStatus, m.data);
       break;
+    case 'update':
+      client.setQueryData(keys.update, m.data);
+      break;
     case 'hello':
       break;
   }
@@ -67,6 +83,14 @@ function openStream(onEvent: (m: Message) => void): () => void {
     try {
       const data: unknown = JSON.parse((e as MessageEvent<string>).data);
       if (isHistoryImport(data)) onEvent({ type: 'history-import', data });
+    } catch {
+      // A malformed event is ignored; the next one replaces it.
+    }
+  });
+  source.addEventListener('update', (e) => {
+    try {
+      const data: unknown = JSON.parse((e as MessageEvent<string>).data);
+      if (isUpdateState(data)) onEvent({ type: 'update', data });
     } catch {
       // A malformed event is ignored; the next one replaces it.
     }

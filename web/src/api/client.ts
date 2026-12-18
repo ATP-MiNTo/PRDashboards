@@ -282,3 +282,17 @@ export const putNotifications = (routes: NotificationRoutes) =>
 /** One list for every message type; the server keeps it for 30 seconds. 502 `homebase_unreachable` when the hub does not answer. */
 export const getNotificationReceivers = () =>
   json<Schemas['NotificationReceivers']>('GET', '/api/notifications/receivers');
+
+export type UpdateState = Schemas['UpdateState'];
+export type UpdateEntry = Schemas['UpdateEntry'];
+export type UpdateGroup = Schemas['UpdateGroup'];
+
+/** The in-app update of the desktop app. `supported` is false everywhere else. A local read: no outside call. */
+export const getUpdate = () => json<UpdateState>('GET', '/api/update');
+/** Asks the shell to check now, also while the automatic checks are paused. 409 `update_unsupported`. */
+export const checkUpdate = () => json<UpdateState>('POST', '/api/update/check');
+/** Asks the shell to install and restart. 409 `update_unsupported`, `update_not_installable`, `update_none` or `update_busy`. */
+export const installUpdate = () => json<UpdateState>('POST', '/api/update/install');
+/** Pauses or resumes the automatic checks. 409 `update_unsupported`. */
+export const putUpdatePause = (paused: boolean) =>
+  json<UpdateState>('PUT', '/api/update/pause', { paused });

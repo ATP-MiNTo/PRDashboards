@@ -984,6 +984,78 @@ paths:
           $ref: '#/components/responses/Conflict'
         '502':
           $ref: '#/components/responses/BadGateway'
+  /api/update:
+    get:
+      operationId: getUpdate
+      summary: The state of the in-app update of the desktop app
+      description: >
+        supported is true only when the app runs as the desktop app (the shell checks for and installs
+        updates; this app holds the state). installable is false when HomeBase runs the app. entries are
+        the released versions newer than current up to latest, newest first, from the update notes the
+        shell passed on; they are empty unless an update is available. No outside call.
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateState'
+  /api/update/check:
+    post:
+      operationId: checkUpdate
+      summary: Ask the shell to check for an update now
+      description: >
+        Works also while the automatic checks are paused. While a check or an install runs it changes
+        nothing. The answer is the state right after the request; the result arrives in the update
+        event on /events. 409 update_unsupported when the app is not the desktop app.
+      responses:
+        '202':
+          description: The check was asked for (or is already running).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateState'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/update/install:
+    post:
+      operationId: installUpdate
+      summary: Ask the shell to install the available update and restart
+      description: >
+        409 update_unsupported (not the desktop app), update_not_installable (HomeBase runs the app),
+        update_none (no update is available) or update_busy (a merge, a transition or a refresh is
+        running, or an install has already started).
+      responses:
+        '202':
+          description: The install started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateState'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/update/pause:
+    put:
+      operationId: putUpdatePause
+      summary: Pause or resume the automatic update checks
+      description: >
+        A pause lasts until a newer version of the app runs. 409 update_unsupported when the app is not
+        the desktop app.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePauseRequest'
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateState'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/activity:
     get:
       operationId: getActivity
@@ -1173,6 +1245,74 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NotificationReceiver'
+    UpdateGroup:
+      type: object
+      additionalProperties: false
+      required: [title, items]
+      properties:
+        title:
+          type: string
+          maxLength: 40
+        items:
+          type: array
+          maxItems: 40
+          items:
+            type: string
+            maxLength: 600
+    UpdateEntry:
+      type: object
+      additionalProperties: false
+      required: [version, date, groups]
+      properties:
+        version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        date:
+          type: string
+          description: YYYY-MM-DD, or empty when the notes have none.
+        groups:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/UpdateGroup'
+    UpdateState:
+      type: object
+      additionalProperties: false
+      required: [supported, installable, state, current, latest, entries, paused, lastChecked, message]
+      properties:
+        supported:
+          type: boolean
+        installable:
+          type: boolean
+        state:
+          type: string
+          enum: [idle, checking, none, available, installing, error]
+        current:
+          type: string
+        latest:
+          type: string
+          nullable: true
+        entries:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/UpdateEntry'
+        paused:
+          type: boolean
+        lastChecked:
+          type: string
+          format: date-time
+          nullable: true
+        message:
+          type: string
+          description: A short text, set only in the error state.
+    UpdatePauseRequest:
+      type: object
+      additionalProperties: false
+      required: [paused]
+      properties:
+        paused:
+          type: boolean
     ClientCredentials:
       type: object
       additionalProperties: false
@@ -2666,7 +2806,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Conflict:
-      description: The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken or homebase_disabled).
+      description: The current state does not allow it (for example not_connected, provider_not_configured, token_limit, token_duplicate, token_name_taken, homebase_disabled, update_unsupported, update_not_installable, update_none or update_busy).
       content:
         application/problem+json:
           schema:

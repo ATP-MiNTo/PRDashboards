@@ -11,6 +11,7 @@ import { Icon } from './Icon';
 import { RefreshButton } from './RefreshButton';
 import { SearchBox } from './SearchBox';
 import { ThemeButton } from './ThemeButton';
+import { UpdateButton } from '../Update/UpdateButton';
 
 export interface HeaderProps {
   /** True once the page has scrolled: the pills turn to glass and the left one shows the name. */
@@ -95,6 +96,7 @@ export const Header = memo(function Header({
             {compactStats}
           </div>
           <SearchBox value={query} onChange={onQuery} variant="bar" />
+          <UpdateButton />
           <RefreshButton snapshot={snapshot} status={status} />
           {history && <HistoryButton active={history.active} onToggle={history.onToggle} />}
           <ThemeButton theme={theme} mode={mode} onTheme={onTheme} />
