@@ -26,7 +26,7 @@ tokens stay in an encrypted file only you can read, sealed with a key in your OS
 
 | Tool | Version | Notes |
 | --- | --- | --- |
-| Go | 1.26 or newer | Go downloads the 1.27.4 toolchain set in `server/go.mod` on its own |
+| Go | 1.26 or newer | Go downloads the 1.27.5 toolchain set in `server/go.mod` on its own |
 | Node.js | 22 or newer | Only needed to build the UI, not to run it |
 | pnpm | 10 | `corepack enable` installs it |
 | Browser | A current Chrome, Edge, Firefox or Safari | |

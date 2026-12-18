@@ -41,4 +41,4 @@ None.
 
 - [web/scripts/pwa.test.ts](../../web/scripts/pwa.test.ts): tokens, PNG output, manifest fields, precache list (static only, never the private paths), cache name and offline fallback in the generated worker.
 - [web/src/lib/pwa.test.ts](../../web/src/lib/pwa.test.ts): registration, no support, failed registration.
-- [server/internal/api/static_test.go](../../server/internal/api/static_test.go): content types, `no-cache` and the CSP of the worker and the manifest, and the content types of fonts and cursors.
+- [server/internal/api/static_test.go](../../server/internal/api/static_test.go): content types, `no-cache` and the CSP of the worker and the manifest, and the content types of fonts and cursors. [static_mime_test.go](../../server/internal/api/static_mime_test.go) `TestPinnedContentTypesDoNotDependOnThePlatform` checks that every extension the export serves (`pinnedTypes` in `static.go`) has a fixed type, because on Windows Go reads the registry.

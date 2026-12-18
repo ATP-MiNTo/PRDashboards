@@ -6,7 +6,9 @@
 # not a terminal". That still proves the build, the embedded UI and the data dir checks, so it passes.
 $ErrorActionPreference = 'Stop'
 $tmp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
-$data = Join-Path $tmp 'prdash-smoke'
+# The data dir is under the user profile, not RUNNER_TEMP: the temp dir inherits an ACL that grants
+# Users or Authenticated Users, which prdash refuses (as designed), while the profile is private.
+$data = Join-Path $env:USERPROFILE ".prdash-smoke-$PID"
 $out = Join-Path $tmp 'smoke.out.txt'
 $err = Join-Path $tmp 'smoke.err.txt'
 $in = Join-Path $tmp 'smoke.in.txt'
@@ -54,4 +56,5 @@ try {
   Write-Host "version $v"
 } finally {
   if (-not $p.HasExited) { taskkill /PID $p.Id /T /F | Out-Null }
+  Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 }

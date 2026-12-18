@@ -8,14 +8,27 @@ import (
 	"strings"
 )
 
+// pinnedTypes are the content types of every extension the export serves. On Windows Go's mime
+// package reads the registry, which can map .js to application/javascript or .css to anything, and
+// a manifest, worker or font with another type is ignored or refused. The values are Go's built-in
+// ones (or the standard ones for .webmanifest, .woff and .woff2), so every platform answers alike.
+var pinnedTypes = map[string]string{
+	".webmanifest": "application/manifest+json",
+	".woff2":       "font/woff2",
+	".woff":        "font/woff",
+	".svg":         "image/svg+xml",
+	".js":          "text/javascript; charset=utf-8",
+	".mjs":         "text/javascript; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".html":        "text/html; charset=utf-8",
+	".json":        "application/json",
+	".png":         "image/png",
+	".ico":         "image/x-icon",
+	".txt":         "text/plain; charset=utf-8",
+}
+
 func init() {
-	// The platform's MIME tables differ, and a manifest served as anything else is ignored. Fonts
-	// and cursors are served as files, and the browser checks their type.
-	for ext, typ := range map[string]string{
-		".webmanifest": "application/manifest+json",
-		".woff2":       "font/woff2",
-		".svg":         "image/svg+xml",
-	} {
+	for ext, typ := range pinnedTypes {
 		if err := mime.AddExtensionType(ext, typ); err != nil {
 			panic(err)
 		}

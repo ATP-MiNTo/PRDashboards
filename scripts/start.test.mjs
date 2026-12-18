@@ -110,6 +110,14 @@ test('start.cmd hash excludes the same generated files as start.sh', () => {
   }
 });
 
+test('start.cmd needs no PowerShell utility module and ignores an inherited PSModulePath', () => {
+  const cmd = readFileSync(join(here, 'start.cmd'), 'utf8');
+  assert.match(cmd, /^set "PSModulePath="\r?$/m);
+  for (const name of ['Get-FileHash', 'Select-String', 'ConvertFrom-Json']) {
+    assert.ok(!cmd.includes(name), `start.cmd uses ${name}`);
+  }
+});
+
 test('the Windows smoke script exists and calls start.cmd', () => {
   const file = join(here, 'windows-smoke.ps1');
   assert.ok(existsSync(file));

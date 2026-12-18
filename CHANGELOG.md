@@ -24,6 +24,8 @@ entry for that version. There is no "Unreleased" section.
   after its window is closed. Other systems keep 10 seconds.
 - The Windows refusal for a data dir or secret file that other accounts can open now names them, for example
   `BUILTIN\Users`, next to the `icacls` fix. The check itself is unchanged.
+- The Go toolchain is 1.27.5, which fixes the `net/http`, `encoding/json` and `mime/multipart` advisories that
+  `govulncheck` reported for 1.27.4.
 
 ### Fixed
 
@@ -36,6 +38,12 @@ entry for that version. There is no "Unreleased" section.
   file (`VERSION` is `eol=lf`) as well as CRLF, and the Windows smoke test no longer stops at "VERSION must look like 1.2.3".
 - Writing `launch.token`, the session key and the secrets files retries the rename on Windows when an antivirus scan or
   another process holds the file open for a moment (new `internal/fsutil`).
+- The content types of the files the export serves (`.js`, `.css`, `.html`, `.json`, `.png`, `.ico`, `.txt`, `.woff`
+  and the ones pinned before) no longer depend on the platform: on Windows Go read the registry and served `/sw.js` as
+  `application/javascript`.
+- `scripts\start.cmd` no longer needs `Get-FileHash` or `Select-String` and clears `PSModulePath`, so it works when
+  started from PowerShell 7.
+- The Windows smoke test uses a data dir under the user profile, which prdash accepts, instead of the shared temp dir.
 
 ## [2.10.0] - 2026-12-10
 
