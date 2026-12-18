@@ -14,6 +14,8 @@ import (
 	"sync"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/fsutil"
 )
 
 const (
@@ -255,7 +257,7 @@ func writeAtomic(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(name, path)
+		err = fsutil.Rename(name, path)
 	}
 	if err != nil {
 		_ = os.Remove(name)

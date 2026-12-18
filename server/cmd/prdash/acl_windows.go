@@ -49,7 +49,29 @@ func checkPathACL(path string) error {
 		grants = append(grants, grant{sid: sid.String(), mask: uint32(ace.Mask)})
 	}
 	if others := strangers(grants, user.User.Sid.String(), system.String(), admins.String()); len(others) > 0 {
-		return aclError(path, others)
+		return aclError(path, accountNames(others))
 	}
 	return nil
+}
+
+// accountNames turns SID strings into DOMAIN\name so the refusal names the accounts, for example
+// BUILTIN\Users. A SID that cannot be resolved stays as its string.
+func accountNames(sids []string) []string {
+	out := make([]string, len(sids))
+	for i, s := range sids {
+		out[i] = s
+		sid, err := windows.StringToSid(s)
+		if err != nil {
+			continue
+		}
+		account, domain, _, err := sid.LookupAccount("")
+		if err != nil {
+			continue
+		}
+		if domain != "" {
+			account = domain + `\` + account
+		}
+		out[i] = account
+	}
+	return out
 }

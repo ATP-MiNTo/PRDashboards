@@ -741,3 +741,38 @@ func TestFileBackendWithPassphrase(t *testing.T) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
 }
+
+func TestParseFlagsVersion(t *testing.T) {
+	o, err := parseFlags([]string{"--version"}, io.Discard)
+	if err != nil || !o.showVersion {
+		t.Fatalf("--version: %+v %v", o, err)
+	}
+	if o, _ = parseFlags(nil, io.Discard); o.showVersion {
+		t.Fatal("showVersion is set by default")
+	}
+}
+
+func TestIsAddrInUse(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, err = net.Listen("tcp4", ln.Addr().String())
+	if err == nil || !isAddrInUse(err) {
+		t.Fatalf("isAddrInUse(%v) = false, want true", err)
+	}
+	if isAddrInUse(errors.New("other")) {
+		t.Fatal("an unrelated error was reported as a busy port")
+	}
+}
+
+func TestShutdownTimeoutStaysUnderTheWindowsCloseGrace(t *testing.T) {
+	want := 10 * time.Second
+	if runtime.GOOS == "windows" {
+		want = 4 * time.Second
+	}
+	if got := shutdownTimeout(); got != want {
+		t.Fatalf("shutdownTimeout() = %v, want %v", got, want)
+	}
+}

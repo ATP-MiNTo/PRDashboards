@@ -7,7 +7,7 @@ tickets, with merge and Jira status sync. Background: [docs/PRD.md](docs/PRD.md)
 ## Repo map
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
-- `server/` - Go module. `cmd/prdash` (main), `internal/{api,auth,secrets,store,github,jira,homebase,linking,stacks,rules,merge,poller,events,netguard,fake}`.
+- `server/` - Go module. `cmd/prdash` (main), `internal/{api,auth,secrets,store,github,jira,homebase,linking,stacks,rules,merge,poller,events,netguard,fake,fsutil}`.
 - `web/` - Next.js static export (React, TypeScript, TanStack Query), embedded into the binary.
 - `e2e/` - Playwright specs for boundary flows only.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd` and check scripts.

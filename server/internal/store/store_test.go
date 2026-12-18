@@ -435,3 +435,21 @@ func TestNotificationRoutesRoundTripAndStaySeparateFromSettings(t *testing.T) {
 		t.Fatalf("PutSettings changed the routes: %q", raw)
 	}
 }
+
+func TestOpenPathWithSpaceAndNonASCII(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Ann Lee", "données")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "data.db")
+	s, err := store.Open(path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("database not created at the requested path: %v", err)
+	}
+}

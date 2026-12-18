@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -44,4 +44,31 @@ test('start.cmd validates every line of VERSION before using it', () => {
   assert.match(cmd, /findstr \/v \/r \/x \/c:"\[0-9\]\[0-9\]\*\\\.\[0-9\]\[0-9\]\*\\\.\[0-9\]\[0-9\]\*" VERSION/);
   assert.ok(cmd.indexOf('findstr /v') < cmd.indexOf('where go'));
   assert.equal(cmd.match(/set \/p VER=<VERSION/g).length, 1);
+});
+
+test('start.cmd is checked out with CRLF line endings', () => {
+  const text = readFileSync(join(here, 'start.cmd')).toString('latin1');
+  assert.ok(text.includes('\r\n'));
+  assert.equal(text.replace(/\r\n/g, '').includes('\n'), false, 'a bare LF is left in start.cmd');
+});
+
+test('.gitattributes keeps start.cmd CRLF and the shell scripts LF', () => {
+  const attrs = readFileSync(join(here, '..', '.gitattributes'), 'utf8');
+  assert.match(attrs, /^\*\.cmd text eol=crlf$/m);
+  assert.match(attrs, /^\*\.sh text eol=lf$/m);
+  assert.match(attrs, /^\*\.command text eol=lf$/m);
+  assert.match(attrs, /^VERSION text eol=lf$/m);
+});
+
+test('start.cmd hash excludes the same generated files as start.sh', () => {
+  const cmd = readFileSync(join(here, 'start.cmd'), 'utf8');
+  for (const part of ['public/icons/', 'manifest\\.webmanifest', 'tsbuildinfo', 'next-env']) {
+    assert.ok(cmd.includes(part), `start.cmd hash does not mention ${part}`);
+  }
+});
+
+test('the Windows smoke script exists and calls start.cmd', () => {
+  const file = join(here, 'windows-smoke.ps1');
+  assert.ok(existsSync(file));
+  assert.match(readFileSync(file, 'utf8'), /scripts\\start\.cmd/);
 });

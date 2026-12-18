@@ -16,6 +16,7 @@ tokens stay in an encrypted file only you can read, sealed with a key in your OS
 
 - [Requirements](#requirements)
 - [Run the app](#run-the-app)
+- [Windows](#windows)
 - [First-time setup](#first-time-setup)
 - [User manual](#user-manual)
 - [Troubleshooting](#troubleshooting)
@@ -80,6 +81,22 @@ does not print its sign-in link when HomeBase starts it, so it stays out of Home
 start script route still works as before: run `scripts/start.sh` (or `scripts\start.cmd`) while
 the app is running and it opens a signed-in tab on the running app and exits. Sessions in the
 dashboard's browser stay valid across restarts from HomeBase (they last at most 14 days).
+
+## Windows
+
+Download `prdash_<version>_windows_amd64.zip` from the Releases page, unpack it and double-click
+`prdash.exe`. A console window opens, the dashboard opens in your browser, and closing the window
+stops it. `prdash.exe --version` prints the version.
+
+Check the download: `Get-FileHash .\prdash_<version>_windows_amd64.zip -Algorithm SHA256` must
+print the value in `SHA256SUMS.txt`.
+
+Windows may show "Windows protected your PC" because the file is not signed. Choose More info,
+then Run anyway. If you do not trust the download, build it from source with `scripts\start.cmd`.
+
+If the app refuses a data directory on another drive (`--data-dir D:\prdash`) because it grants
+access to other accounts, run the `icacls` command from the message, or keep the default
+`%USERPROFILE%\.prdashboards`.
 
 ### Install it as an app
 
@@ -361,6 +378,13 @@ pnpm e2e                        # Playwright against fake GitHub and Jira server
 [CLAUDE.md](CLAUDE.md) lists every command and the project rules. Each feature has its own doc in
 [docs/features/](docs/features/README.md), and a change to a feature updates that doc in the same
 pull request.
+
+### Cutting a release
+
+Merge a pull request that bumps `VERSION` to `X.Y.Z` and adds its `CHANGELOG.md` entry, then push
+the tag `vX.Y.Z` on the merge commit. The Release workflow checks that the tag equals `VERSION`,
+builds the Windows zip, writes `SHA256SUMS.txt` and creates the GitHub Release with the changelog
+entry as notes. Never move a published tag: fix forward with a new patch version.
 
 ## License
 

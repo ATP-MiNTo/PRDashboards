@@ -6,6 +6,35 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.11.0] - 2026-12-17
+
+### Added
+
+- A Windows release. Pushing the tag `vX.Y.Z` builds `prdash_<version>_windows_amd64.zip` (with `LICENSE` and `README.md`)
+  and `SHA256SUMS.txt` and publishes them as a GitHub Release, with the changelog entry as its notes. The workflow fails
+  when the tag does not equal `VERSION`. The binary is not signed; the README has a Windows section with the checksum
+  check and the SmartScreen prompt. Docs: [docs/features/app-shell.md](docs/features/app-shell.md).
+- `prdash --version` prints the version and exits.
+- CI runs the Go tests on Windows (`go-windows`) and smoke tests `scripts\start.cmd` there (`windows-smoke`, using
+  `scripts/windows-smoke.ps1`).
+
+### Changed
+
+- On Windows, shutdown waits at most 4 seconds instead of 10, because Windows ends a console process about 5 seconds
+  after its window is closed. Other systems keep 10 seconds.
+- The Windows refusal for a data dir or secret file that other accounts can open now names them, for example
+  `BUILTIN\Users`, next to the `icacls` fix. The check itself is unchanged.
+
+### Fixed
+
+- A busy port on Windows now shows `port N is busy; ...` instead of the raw Winsock error.
+- `scripts\start.cmd` is checked out with CRLF line endings on every system (new `.gitattributes`), because cmd.exe can
+  misread a batch file with bare LF.
+- `scripts\start.cmd` hashes the same files as `scripts/start.sh` (it counted the generated icons, manifest and
+  `*.tsbuildinfo`), so a second run no longer rebuilds for nothing.
+- Writing `launch.token`, the session key and the secrets files retries the rename on Windows when an antivirus scan or
+  another process holds the file open for a moment (new `internal/fsutil`).
+
 ## [2.10.0] - 2026-12-10
 
 ### Added
