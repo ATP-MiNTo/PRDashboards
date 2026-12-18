@@ -6,6 +6,21 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.12.1] - 2026-12-18
+
+### Fixed
+
+- A merge, review or retry that finished while the dashboard was already refreshing could leave its Jira ticket showing the old
+  status until the next scheduled refresh. The refresh now looks those tickets up again before it reports done, and does
+  nothing extra when no ticket was added late.
+- A review is no longer sent twice when GitHub answers a "submit review" request with a temporary 503. Rate limit answers are
+  still repeated for it, and searches and merges are still repeated on a 503 as before.
+
+### Changed
+
+- The database gets three indexes (retries of a pull request's tickets, old rule firings, closed pull requests), so the History
+  view and the cleanup of old data stay fast with a long history.
+
 ## [2.12.0] - 2026-12-17
 
 ### Added

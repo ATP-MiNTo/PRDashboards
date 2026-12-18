@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestMigrationsAreRecordedOnceAndReopenIsIdempotent(t *testing.T) {
 	}
 	defer s2.Close()
 	var n int
-	if err := rawDB(t, path).QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 11 {
+	if err := rawDB(t, path).QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 12 {
 		t.Fatalf("migrations recorded %d, %v", n, err)
 	}
 }
@@ -487,5 +488,37 @@ func TestUpdatePausedVersionRoundTripAndStaysApartFromSettings(t *testing.T) {
 	})
 	if v, _ := s.UpdatePausedVersion(ctx); v != "" || n != 0 {
 		t.Fatalf("not removed: %q, %d rows", v, n)
+	}
+}
+
+func TestIndexesOfMigration12ServeTheirQueries(t *testing.T) {
+	s, path, _ := open(t)
+	defer s.Close()
+	db := rawDB(t, path)
+	for _, c := range []struct{ query, index string }{
+		{`SELECT max(r.id) FROM pending_retries r WHERE r.pr_id = 'a' AND r.ticket_key = 'K-1'`, "pending_retries_pr_ticket"},
+		{`DELETE FROM rule_firings WHERE fired_at < 1`, "rule_firings_fired_at"},
+		{`DELETE FROM prs WHERE state = 'closed' AND last_seen_at < 1`, "prs_state_seen"},
+	} {
+		rows, err := db.Query(`EXPLAIN QUERY PLAN ` + c.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan += detail + "\n"
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		_ = rows.Close()
+		if !strings.Contains(plan, c.index) {
+			t.Errorf("%s: plan does not use %s:\n%s", c.query, c.index, plan)
+		}
 	}
 }

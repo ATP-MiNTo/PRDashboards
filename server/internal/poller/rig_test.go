@@ -184,9 +184,18 @@ type fakeJira struct {
 	moves           []string
 	inflight        int
 	maxInflight     int
+	// onSearch, when set, runs once at the start of the next Search, outside the lock.
+	onSearch func()
 }
 
 func (f *fakeJira) Search(_ context.Context, _ string, keys []string) (jira.SearchResult, error) {
+	f.mu.Lock()
+	hook := f.onSearch
+	f.onSearch = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.searches = append(f.searches, append([]string(nil), keys...))

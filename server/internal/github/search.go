@@ -565,9 +565,21 @@ func (c *Client) send(ctx context.Context, token, method, target string, payload
 	return c.sendVersion(ctx, token, apiVersion, method, target, payload)
 }
 
+// rateLimitOnly says whether only rate limit answers are repeated for a request. A POST to a REST
+// endpoint (a review) is not idempotent, and a 503 may come after GitHub processed it. GraphQL
+// searches are POSTs that only read, and PUT (the merge pins the head sha) and DELETE are
+// idempotent, so they repeat a 503 too.
+func rateLimitOnly(method, target string) bool {
+	return method == http.MethodPost && !strings.HasSuffix(target, "/graphql")
+}
+
 // sendVersion is send with an explicit X-GitHub-Api-Version.
 func (c *Client) sendVersion(ctx context.Context, token, version, method, target string, payload []byte) ([]byte, int, http.Header, error) {
-	resp, err := c.Backoff.Do(ctx, func(ctx context.Context) (*http.Response, error) {
+	do := c.Backoff.Do
+	if rateLimitOnly(method, target) {
+		do = c.Backoff.DoRateLimitOnly
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*http.Response, error) {
 		var rd io.Reader
 		if payload != nil {
 			rd = bytes.NewReader(payload)

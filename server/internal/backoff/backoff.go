@@ -105,8 +105,15 @@ func Hint(h http.Header, now time.Time) (time.Duration, bool) {
 // Retryable reports whether resp is a rate limit answer: 429 and 503 always, and 403 only when
 // it carries a wait hint or says the primary limit is used up, so a plain forbidden is final.
 func Retryable(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusServiceUnavailable || RateLimited(resp)
+}
+
+// RateLimited is Retryable without 503: only an answer that says the request was refused for a
+// limit, so the provider cannot have acted on it. A call that must not run twice (a POST that
+// creates something) is repeated on this answer alone, since a 503 may come after the work was done.
+func RateLimited(resp *http.Response) bool {
 	switch resp.StatusCode {
-	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+	case http.StatusTooManyRequests:
 		return true
 	case http.StatusForbidden:
 		if resp.Header.Get("Retry-After") != "" {
@@ -136,9 +143,19 @@ func (p Policy) Delay(h http.Header, attempt int) (time.Duration, bool) {
 // up, or the provider asks for more than Max. The last response is returned as is, with its body
 // open. Bodies of responses that are retried are drained and closed.
 func (p Policy) Do(ctx context.Context, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
+	return p.do(ctx, Retryable, call)
+}
+
+// DoRateLimitOnly is Do that repeats only RateLimited answers, so a 503 is returned at once. Use it
+// for a call that must not run twice, since a 503 may come after the provider did the work.
+func (p Policy) DoRateLimitOnly(ctx context.Context, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
+	return p.do(ctx, RateLimited, call)
+}
+
+func (p Policy) do(ctx context.Context, retry func(*http.Response) bool, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		resp, err := call(ctx)
-		if err != nil || !Retryable(resp) || attempt+1 >= p.attempts() {
+		if err != nil || !retry(resp) || attempt+1 >= p.attempts() {
 			return resp, err
 		}
 		d, ok := p.Delay(resp.Header, attempt)

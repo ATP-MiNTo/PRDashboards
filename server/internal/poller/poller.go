@@ -418,16 +418,29 @@ func (p *Poller) start(req request) *flight {
 	p.publishStatus()
 	go func() {
 		defer p.flights.Done()
-		p.runMu.Lock()
-		f.err = p.refresh(ctx, req)
-		p.runMu.Unlock()
-		if f.err != nil {
-			p.cfg.Log.ErrorContext(ctx, "refresh failed", "err", f.err)
+		for {
+			p.runMu.Lock()
+			err := p.refresh(ctx, req)
+			p.runMu.Unlock()
+			if err != nil {
+				p.cfg.Log.ErrorContext(ctx, "refresh failed", "err", err)
+				f.err = err
+			}
+			p.mu.Lock()
+			p.runs++
+			// Keys that joined after the refresh took its acted keys were not looked up. They get a
+			// keys-only run of the same flight, so the callers that joined are answered after it.
+			late := p.extra
+			if len(late) == 0 || p.closed || ctx.Err() != nil {
+				p.fl = nil
+				p.mu.Unlock()
+				break
+			}
+			p.extra = nil
+			p.mu.Unlock()
+			p.publishStatus()
+			req = request{action: true, keys: late}
 		}
-		p.mu.Lock()
-		p.fl = nil
-		p.runs++
-		p.mu.Unlock()
 		p.publishStatus()
 		close(f.done)
 	}()
