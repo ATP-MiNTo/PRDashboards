@@ -143,11 +143,16 @@ func (p Policy) Delay(h http.Header, attempt int) (time.Duration, bool) {
 // up, or the provider asks for more than Max. The last response is returned as is, with its body
 // open. Bodies of responses that are retried are drained and closed.
 func (p Policy) Do(ctx context.Context, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
-	return p.DoIf(ctx, Retryable, call)
+	return p.do(ctx, Retryable, call)
 }
 
-// DoIf is Do with its own test of which answers are repeated, for example RateLimited.
-func (p Policy) DoIf(ctx context.Context, retry func(*http.Response) bool, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
+// DoRateLimitOnly is Do that repeats only RateLimited answers, so a 503 is returned at once. Use it
+// for a call that must not run twice, since a 503 may come after the provider did the work.
+func (p Policy) DoRateLimitOnly(ctx context.Context, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
+	return p.do(ctx, RateLimited, call)
+}
+
+func (p Policy) do(ctx context.Context, retry func(*http.Response) bool, call func(ctx context.Context) (*http.Response, error)) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		resp, err := call(ctx)
 		if err != nil || !retry(resp) || attempt+1 >= p.attempts() {

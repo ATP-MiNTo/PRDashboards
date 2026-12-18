@@ -117,23 +117,28 @@ func TestRateLimitedLeavesOut503(t *testing.T) {
 	}
 }
 
-func TestDoIfRepeatsOnlyWhatTheTestAccepts(t *testing.T) {
+func TestDoRateLimitOnlyLeavesOut503(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		code  int
-		retry func(*http.Response) bool
+		only  bool
 		calls int
 	}{
-		{"503 with Retryable", 503, backoff.Retryable, 5},
-		{"503 with RateLimited", 503, backoff.RateLimited, 1},
-		{"429 with RateLimited", 429, backoff.RateLimited, 5},
+		{"503 with Do", 503, false, 5},
+		{"503 rate limit only", 503, true, 1},
+		{"429 rate limit only", 429, true, 5},
 	} {
 		r := newRig(0)
 		calls := 0
-		got, err := r.p.DoIf(context.Background(), c.retry, func(context.Context) (*http.Response, error) {
+		call := func(context.Context) (*http.Response, error) {
 			calls++
 			return resp(c.code), nil
-		})
+		}
+		do := r.p.Do
+		if c.only {
+			do = r.p.DoRateLimitOnly
+		}
+		got, err := do(context.Background(), call)
 		if err != nil || got.StatusCode != c.code || calls != c.calls {
 			t.Errorf("%s: %v %v, %d calls, want %d", c.name, got, err, calls, c.calls)
 		}
