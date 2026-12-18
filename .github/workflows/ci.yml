@@ -196,7 +196,7 @@ jobs:
           - name: macOS
             os: macos-latest
             triple: aarch64-apple-darwin
-            bundles: dmg
+            bundles: app,dmg
           - name: Linux
             os: ubuntu-22.04
             triple: x86_64-unknown-linux-gnu
