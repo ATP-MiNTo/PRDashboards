@@ -3,13 +3,12 @@ setlocal
 cd /d "%~dp0.."
 
 rem VERSION goes into the linker flags, so every line of it must be plain MAJOR.MINOR.PATCH.
-findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION >nul 2>&1
-if not errorlevel 1 (
+set "VER="
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "$v=[IO.File]::ReadAllText('VERSION') -replace '[\r\n]+$',''; if ($v -eq '') { exit 0 }; if ($v -cmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { $v } else { 'invalid'; exit 1 }"`) do set "VER=%%v"
+if "%VER%"=="invalid" (
   echo error: VERSION must look like 1.2.3
   exit /b 1
 )
-set "VER="
-set /p VER=<VERSION
 if not defined VER (
   echo error: VERSION is empty
   exit /b 1

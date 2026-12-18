@@ -32,6 +32,8 @@ entry for that version. There is no "Unreleased" section.
   misread a batch file with bare LF.
 - `scripts\start.cmd` hashes the same files as `scripts/start.sh` (it counted the generated icons, manifest and
   `*.tsbuildinfo`), so a second run no longer rebuilds for nothing.
+- `scripts\start.cmd` reads `VERSION` with one PowerShell call instead of `findstr /x` and `set /p`, so it accepts an LF-only
+  file (`VERSION` is `eol=lf`) as well as CRLF, and the Windows smoke test no longer stops at "VERSION must look like 1.2.3".
 - Writing `launch.token`, the session key and the secrets files retries the rename on Windows when an antivirus scan or
   another process holds the file open for a moment (new `internal/fsutil`).
 

@@ -77,16 +77,15 @@ Race detector note: `go test -race` needs cgo, so on Windows it needs gcc. GitHu
   `core.autocrlf=false` or a downloaded zip of the repo does not get CRLF.
 - Fix: step 1 adds `.gitattributes` so the working tree has CRLF for `*.cmd` on every platform.
 
-### 3.3 `findstr` VERSION check (corrected: probably not a bug)
+### 3.3 `findstr` VERSION check (corrected: it was a bug on LF files)
 
-- `start.cmd:6` runs `findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION`. `/v`
-  prints lines that do not match, so any printed line means an invalid line.
-- `findstr` treats CRLF and LF as line ends, so a CRLF `VERSION` is accepted. The first survey
-  said it may false-reject; the only false-reject expected is a blank trailing line or a UTF-8 BOM,
-  which have no reason to appear. `scripts/start.test.mjs:28-39` already tests the shell side for
-  `\r\n`.
-- Action: none in code. Step 2 keeps `VERSION text eol=lf` in `.gitattributes` so a Windows
-  checkout never writes a BOM or a second line. Verify on Windows in the checklist (section 16, item 10).
+- `start.cmd:6` used `findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION`. `findstr /x` needs a CR before
+  the LF to anchor the end of a line, so on the LF-only `VERSION` (`eol=lf`) every line counted as non-matching and the
+  `windows-smoke` job failed with "VERSION must look like 1.2.3". An earlier version of this note said CRLF and LF both work;
+  that was wrong. `set /p VER=<VERSION` can also keep stray characters from an LF-only file.
+- Fix: one PowerShell call reads `VERSION` raw, strips trailing CR/LF, requires exactly one line `^[0-9]+\.[0-9]+\.[0-9]+$`
+  and prints it; `start.cmd` captures it with `for /f` (empty file: "VERSION is empty"). It works with LF, CRLF and no final
+  newline. `VERSION text eol=lf` stays in `.gitattributes` because the shell scripts rely on it.
 
 ### 3.4 Source hash differs from `start.sh` (confirmed)
 
