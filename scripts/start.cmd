@@ -1,15 +1,17 @@
 @echo off
 setlocal
+rem Started from pwsh 7, PSModulePath points Windows PowerShell 5.1 at the PowerShell 7 modules and its
+rem utility cmdlets are not found. Clearing it makes powershell use its own default module path.
+set "PSModulePath="
 cd /d "%~dp0.."
 
 rem VERSION goes into the linker flags, so every line of it must be plain MAJOR.MINOR.PATCH.
-findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION >nul 2>&1
-if not errorlevel 1 (
+set "VER="
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "$v=[IO.File]::ReadAllText('VERSION') -replace '[\r\n]+$',''; if ($v -eq '') { exit 0 }; if ($v -cmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { $v } else { 'invalid'; exit 1 }"`) do set "VER=%%v"
+if "%VER%"=="invalid" (
   echo error: VERSION must look like 1.2.3
   exit /b 1
 )
-set "VER="
-set /p VER=<VERSION
 if not defined VER (
   echo error: VERSION is empty
   exit /b 1
@@ -31,13 +33,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
-powershell -NoProfile -Command "$want=[version](Select-String -Path server/go.mod -Pattern '^go\s+(\S+)').Matches[0].Groups[1].Value; $have=[version]((go env GOVERSION) -replace '^go','' -replace '[^0-9.].*',''); if ($have -lt $want) { Write-Host \"error: Go $want or newer is required, found $have\"; exit 1 }"
+powershell -NoProfile -Command "$want=[version]([regex]::Match([IO.File]::ReadAllText('server/go.mod'),'(?m)^go\s+(\S+)').Groups[1].Value); $have=[version]((go env GOVERSION) -replace '^go','' -replace '[^0-9.].*',''); if ($have -lt $want) { Write-Host \"error: Go $want or newer is required, found $have\"; exit 1 }"
 if errorlevel 1 exit /b 1
 powershell -NoProfile -Command "$want=[int]((Get-Content .nvmrc -Raw).Trim().TrimStart('v').Split('.')[0]); $have=[int]((node --version).TrimStart('v').Split('.')[0]); if ($have -lt $want) { Write-Host \"error: Node $want or newer is required, found $have\"; exit 1 }"
 if errorlevel 1 exit /b 1
 
 set "HASH="
-for /f "usebackq delims=" %%h in (`powershell -NoProfile -Command "$n=(Get-Location).Path.Length+1; $f=@('web','server','api') | ForEach-Object { Get-ChildItem $_ -Recurse -File } | Where-Object { $p=$_.FullName.Substring($n).Replace('\','/'); $p -notmatch '(^|/)(node_modules|\.next)/' -and $p -notmatch '^web/(out/|next-env\.d\.ts$|tsconfig\.tsbuildinfo$)' -and $p -notmatch '^server/web/' }; $f=@($f)+@('VERSION','package.json','pnpm-workspace.yaml','pnpm-lock.yaml','go.work','.nvmrc' | ForEach-Object { Get-Item $_ }); $s=($f | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($n)+':'+(Get-FileHash $_.FullName -Algorithm SHA256).Hash }) -join ';'; [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s))).Replace('-','')"`) do set "HASH=%%h"
+for /f "usebackq delims=" %%h in (`powershell -NoProfile -Command "$n=(Get-Location).Path.Length+1; $f=@('web','server','api') | ForEach-Object { Get-ChildItem $_ -Recurse -File -Force } | Where-Object { $p=$_.FullName.Substring($n).Replace('\','/'); $p -notmatch '(^|/)(node_modules|\.next)/' -and $p -notmatch '^web/(out/|public/icons/)' -and $p -notmatch '^server/web/' -and $p -notmatch '(^|/)(next-env\.d\.ts|manifest\.webmanifest)$' -and $p -notmatch '\.tsbuildinfo$' }; $h=[Security.Cryptography.SHA256]::Create(); $f=@($f)+@('VERSION','package.json','pnpm-workspace.yaml','pnpm-lock.yaml','go.work','.nvmrc' | ForEach-Object { Get-Item $_ }); $s=($f | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($n)+':'+[BitConverter]::ToString($h.ComputeHash([IO.File]::ReadAllBytes($_.FullName))).Replace('-','') }) -join ';'; [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s))).Replace('-','')"`) do set "HASH=%%h"
 if not defined HASH (
   echo error: could not hash the sources
   exit /b 1

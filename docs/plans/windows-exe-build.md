@@ -1,6 +1,7 @@
 # Plan: ship prdash as a Windows .exe
 
-Status: Plan, not started. Nothing in this document is built. When a step lands, its PR updates the
+Status: Steps 1 to 10 are built, as one change in 2.11.0 (see "Built differently from the plan" below).
+Step 11 (code signing) is not started. When a step lands, its PR updates the
 feature docs it touches ([app-shell.md](../features/app-shell.md),
 [security.md](../features/security.md), [storage.md](../features/storage.md)) and ticks the step
 here.
@@ -76,16 +77,15 @@ Race detector note: `go test -race` needs cgo, so on Windows it needs gcc. GitHu
   `core.autocrlf=false` or a downloaded zip of the repo does not get CRLF.
 - Fix: step 1 adds `.gitattributes` so the working tree has CRLF for `*.cmd` on every platform.
 
-### 3.3 `findstr` VERSION check (corrected: probably not a bug)
+### 3.3 `findstr` VERSION check (corrected: it was a bug on LF files)
 
-- `start.cmd:6` runs `findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION`. `/v`
-  prints lines that do not match, so any printed line means an invalid line.
-- `findstr` treats CRLF and LF as line ends, so a CRLF `VERSION` is accepted. The first survey
-  said it may false-reject; the only false-reject expected is a blank trailing line or a UTF-8 BOM,
-  which have no reason to appear. `scripts/start.test.mjs:28-39` already tests the shell side for
-  `\r\n`.
-- Action: none in code. Step 2 keeps `VERSION text eol=lf` in `.gitattributes` so a Windows
-  checkout never writes a BOM or a second line. Verify on Windows in the checklist (section 16, item 10).
+- `start.cmd:6` used `findstr /v /r /x /c:"[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" VERSION`. `findstr /x` needs a CR before
+  the LF to anchor the end of a line, so on the LF-only `VERSION` (`eol=lf`) every line counted as non-matching and the
+  `windows-smoke` job failed with "VERSION must look like 1.2.3". An earlier version of this note said CRLF and LF both work;
+  that was wrong. `set /p VER=<VERSION` can also keep stray characters from an LF-only file.
+- Fix: one PowerShell call reads `VERSION` raw, strips trailing CR/LF, requires exactly one line `^[0-9]+\.[0-9]+\.[0-9]+$`
+  and prints it; `start.cmd` captures it with `for /f` (empty file: "VERSION is empty"). It works with LF, CRLF and no final
+  newline. `VERSION text eol=lf` stays in `.gitattributes` because the shell scripts rely on it.
 
 ### 3.4 Source hash differs from `start.sh` (confirmed)
 
@@ -957,14 +957,33 @@ zip (not a source build). Tick each item in the release PR or ticket.
 
 ## 19. Order checklist
 
-- [ ] 1. `.gitattributes` and CRLF for `start.cmd`
-- [ ] 2. `go-windows` CI job, triage, store path test
-- [ ] 3. `isAddrInUse` for WSAEADDRINUSE
-- [ ] 4. `start.cmd` hash parity with `start.sh`
-- [ ] 5. ACL decision and fix
-- [ ] 6. Rename retry (optional)
-- [ ] 7. `--version` and 4 second Windows shutdown
-- [ ] 8. `windows-smoke` job
-- [ ] 9. `release.yml`
-- [ ] 10. README and TECH_SPEC
+- [x] 1. `.gitattributes` and CRLF for `start.cmd`
+- [x] 2. `go-windows` CI job, triage, store path test
+- [x] 3. `isAddrInUse` for WSAEADDRINUSE
+- [x] 4. `start.cmd` hash parity with `start.sh`
+- [x] 5. ACL decision and fix
+- [x] 6. Rename retry (optional)
+- [x] 7. `--version` and 4 second Windows shutdown
+- [x] 8. `windows-smoke` job
+- [x] 9. `release.yml`
+- [x] 10. README and TECH_SPEC
 - [ ] 11. Signing (optional, later)
+
+## 20. Built differently from the plan
+
+Steps 1 to 10 shipped together as 2.11.0 instead of one pull request and one version each. Differences:
+
+- Step 1: git keeps `start.cmd` with LF in the index and CRLF in the working tree (`i/lf w/crlf`), not `i/crlf`,
+  because `text eol=crlf` normalizes on add. The test reads the working tree.
+- Step 2: `go-windows` has no `continue-on-error` (Windows CI could not be run while writing it); add it only while triaging
+  a first red run, and remove it before merge.
+- Step 4: the hash walk is the plan's `Get-ChildItem -Recurse -File -Force` with the same exclusions as `start.sh`. It still
+  walks `node_modules` before filtering; switch to `git ls-files` if it measures slow on Windows.
+- Step 5: Option A only. The check stays strict and the error names the accounts; no SID is allowed and no DACL is set.
+  Revisit with the CI log of `acl_windows_test.go`.
+- Step 6: the helper is `fsutil.Rename` in a new package, not `auth.RenameFile`, because `auth` imports `secrets`.
+- Step 8: the script starts `start.cmd` like HomeBase (`--port 4317 --no-browser`, stdin redirected) and also checks
+  `--version`. The keychain-less runner outcome is accepted (option a).
+- Step 9: `windows/amd64` only (no untested arm64) and no `-s -w`, so crash reports keep symbols. The release notes come
+  from `CHANGELOG.md` and the run fails when the entry is empty.
+- Steps 3, 7 and 10 follow the plan.

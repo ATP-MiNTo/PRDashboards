@@ -3,6 +3,8 @@ package auth
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/ATP-MiNTo/PRDashboards/server/internal/fsutil"
 )
 
 // WriteFileAtomic writes data to path through a temporary file in the same directory followed by
@@ -18,7 +20,7 @@ func WriteFileAtomic(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(name, path)
+		err = fsutil.Rename(name, path)
 	}
 	if err != nil {
 		_ = os.Remove(name)

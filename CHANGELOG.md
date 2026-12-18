@@ -6,6 +6,45 @@ Versioning: [semver](https://semver.org/). The version lives in the `VERSION` fi
 root and stayed `0.x` until v1 was complete. Every merged change bumps `VERSION` and adds a dated
 entry for that version. There is no "Unreleased" section.
 
+## [2.11.0] - 2026-12-17
+
+### Added
+
+- A Windows release. Pushing the tag `vX.Y.Z` builds `prdash_<version>_windows_amd64.zip` (with `LICENSE` and `README.md`)
+  and `SHA256SUMS.txt` and publishes them as a GitHub Release, with the changelog entry as its notes. The workflow fails
+  when the tag does not equal `VERSION`. The binary is not signed; the README has a Windows section with the checksum
+  check and the SmartScreen prompt. Docs: [docs/features/app-shell.md](docs/features/app-shell.md).
+- `prdash --version` prints the version and exits.
+- CI runs the Go tests on Windows (`go-windows`) and smoke tests `scripts\start.cmd` there (`windows-smoke`, using
+  `scripts/windows-smoke.ps1`).
+
+### Changed
+
+- On Windows, shutdown waits at most 4 seconds instead of 10, because Windows ends a console process about 5 seconds
+  after its window is closed. Other systems keep 10 seconds.
+- The Windows refusal for a data dir or secret file that other accounts can open now names them, for example
+  `BUILTIN\Users`, next to the `icacls` fix. The check itself is unchanged.
+- The Go toolchain is 1.27.5, which fixes the `net/http`, `encoding/json` and `mime/multipart` advisories that
+  `govulncheck` reported for 1.27.4.
+
+### Fixed
+
+- A busy port on Windows now shows `port N is busy; ...` instead of the raw Winsock error.
+- `scripts\start.cmd` is checked out with CRLF line endings on every system (new `.gitattributes`), because cmd.exe can
+  misread a batch file with bare LF.
+- `scripts\start.cmd` hashes the same files as `scripts/start.sh` (it counted the generated icons, manifest and
+  `*.tsbuildinfo`), so a second run no longer rebuilds for nothing.
+- `scripts\start.cmd` reads `VERSION` with one PowerShell call instead of `findstr /x` and `set /p`, so it accepts an LF-only
+  file (`VERSION` is `eol=lf`) as well as CRLF, and the Windows smoke test no longer stops at "VERSION must look like 1.2.3".
+- Writing `launch.token`, the session key and the secrets files retries the rename on Windows when an antivirus scan or
+  another process holds the file open for a moment (new `internal/fsutil`).
+- The content types of the files the export serves (`.js`, `.css`, `.html`, `.json`, `.png`, `.ico`, `.txt`, `.woff`
+  and the ones pinned before) no longer depend on the platform: on Windows Go read the registry and served `/sw.js` as
+  `application/javascript`.
+- `scripts\start.cmd` no longer needs `Get-FileHash` or `Select-String` and clears `PSModulePath`, so it works when
+  started from PowerShell 7.
+- The Windows smoke test uses a data dir under the user profile, which prdash accepts, instead of the shared temp dir.
+
 ## [2.10.0] - 2026-12-10
 
 ### Added

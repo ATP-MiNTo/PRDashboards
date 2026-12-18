@@ -31,6 +31,10 @@ func main() {
 		}
 		os.Exit(2)
 	}
+	if opts.showVersion {
+		fmt.Println(version)
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = run(ctx, opts, env{
@@ -53,6 +57,8 @@ type options struct {
 	port      int
 	dataDir   string
 	noBrowser bool
+	// showVersion prints the version and exits.
+	showVersion bool
 	// fake starts in-process fake providers. The flag exists only in the e2e build.
 	fake bool
 }
@@ -67,6 +73,7 @@ func parseFlags(args []string, out io.Writer) (options, error) {
 	fs.IntVar(&o.port, "port", defaultPort, "loopback port to listen on")
 	fs.StringVar(&o.dataDir, "data-dir", defaultDataDir, "directory for the lock, token and data files")
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "print the launch URL to stderr instead of opening the browser")
+	fs.BoolVar(&o.showVersion, "version", false, "print the version and exit")
 	if extraFlags != nil {
 		extraFlags(fs, &o)
 	}

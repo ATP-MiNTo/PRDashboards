@@ -66,6 +66,7 @@ Server:
 
 - [server/internal/secrets/secrets.go](../../server/internal/secrets/secrets.go): `Store`, `ErrNotFound`, item name constants, `Memory`.
 - [server/internal/secrets/keychain.go](../../server/internal/secrets/keychain.go): `Keychain` over go-keyring, `Probe`, `ErrTooLarge`. Values are base64 so binary keys survive every backend. `kr` is the seam tests replace to model the macOS size limit.
+- [server/internal/fsutil/rename.go](../../server/internal/fsutil/rename.go): `Rename`, with the Windows retry in `rename_windows.go`. It lives in its own package because `auth` imports `secrets`, so `secrets` cannot import `auth`.
 - [server/internal/secrets/file.go](../../server/internal/secrets/file.go): `File` with a codec (passphrase plus Argon2id, or raw key), `OpenFile`, `OpenVault`, the batch `setMany`, `writeAtomic`, and the errors `ErrWrongPassphrase`, `ErrNotSecretsFile`, `ErrWrongVaultKey`, `ErrNotVaultFile`.
 - [server/internal/secrets/vault.go](../../server/internal/secrets/vault.go): `openKeychainVault` (key from the keychain, create or open `vault.enc`) and `migrateLegacy`.
 - [server/internal/secrets/open.go](../../server/internal/secrets/open.go): `Open` (choose the backend), `VaultFileName`, `VaultKeyName`, `Prompter`, `TerminalPrompter`, `ErrNoTerminal`.
@@ -127,7 +128,7 @@ None. The keychain is a local call to the OS.
   `DELETE ... RETURNING`, so a state works once, and only for its session and provider.
 - `vault.enc` and `secrets.enc` are written to a temporary file in the same directory, synced
   (`fsync`) and renamed over the old one, mode 0600. One write per `Set`, `Delete` or batch, rolled
-  back in memory when it fails. A wrong passphrase gives `ErrWrongPassphrase`, a wrong key
+  back in memory when it fails. The rename goes through `fsutil.Rename`, which on Windows retries up to 5 times (20 to 80 ms apart) on `ERROR_ACCESS_DENIED` or `ERROR_SHARING_VIOLATION`, because an antivirus scan, the search indexer or a second `prdash` can hold the target open without delete sharing; elsewhere it is `os.Rename`. `launch.token` and the other files written by `auth.WriteFileAtomic` use it too. A wrong passphrase gives `ErrWrongPassphrase`, a wrong key
   `ErrWrongVaultKey`, and no partial state. Tampering
   with the header fails the GCM check.
 - The passphrase is read from the terminal without echo, never from a flag or the environment, and
@@ -138,6 +139,7 @@ None. The keychain is a local call to the OS.
 ## Tests
 
 - [server/internal/secrets/vault_test.go](../../server/internal/secrets/vault_test.go): a keychain mock with the macOS size limit, a 22 KB token round trip with only `vault.key` in the keychain, migration (and a second start), missing key, wrong key, tampering, foreign files, passphrase and key files not interchangeable, mode, fresh nonce, batch rollback.
+- [server/internal/fsutil/rename_test.go](../../server/internal/fsutil/rename_test.go) and `rename_windows_test.go` (Windows only: a held target is waited for). [store_test.go](../../server/internal/store/store_test.go) opens a database under a path with a space and a non-ASCII letter (`TestOpenPathWithSpaceAndNonASCII`).
 - [server/internal/secrets/secrets_test.go](../../server/internal/secrets/secrets_test.go): memory and file stores, round trip, wrong passphrase, tampered header and ciphertext, fresh nonce and salt per write, file mode, atomic rewrite, backend choice, passphrase confirmation, no terminal.
 - [server/internal/store/store_test.go](../../server/internal/store/store_test.go): migrations from empty and again (nine recorded), pruning and the `SyncState` query plan in [refresh_test.go](../../server/internal/store/refresh_test.go), every table, STRICT and constraints, concurrent writers, reader pool is read-only, settings round trip, the notification routes key (round trip, apart from `Settings`), sessions, `oauth_states` single use and expiry. [repos_test.go](../../server/internal/store/repos_test.go) `TestMigration0007RebuildsReposAndKeepsEverythingAroundIt` builds a version 5 database with rows (repos, branch rules, pull requests), opens it and checks that 1 became 0, 2 to 10 stayed, the other columns, the branch rules and the foreign keys survived, and the new range and default hold.
 - [server/internal/auth/persist_test.go](../../server/internal/auth/persist_test.go) and [session_test.go](../../server/internal/auth/session_test.go): persisted sessions across a restart, revoke all, legacy key import.

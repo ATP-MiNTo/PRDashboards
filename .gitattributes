@@ -1,0 +1,10 @@
+* text=auto
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.command text eol=lf
+VERSION text eol=lf
+.nvmrc text eol=lf
+*.go text eol=lf
+*.png binary
+*.ico binary

@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: '1.27.5'
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches VERSION
+        run: |
+          version=$(tr -d '\r\n' < VERSION)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C web build
+      - name: Embed the web build
+        run: |
+          find server/web -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
+          cp -R web/out/. server/web/
+
+      - name: Test
+        working-directory: server
+        run: go test ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+        run: |
+          mkdir -p dist
+          for arch in amd64; do
+            dir="prdash_${VERSION}_windows_${arch}"
+            mkdir -p "dist/$dir"
+            GOARCH=$arch go build -trimpath -ldflags "-X main.version=${VERSION}" \
+              -o "dist/$dir/prdash.exe" ./server/cmd/prdash
+            cp LICENSE README.md "dist/$dir/"
+            (cd dist && zip -qr "$dir.zip" "$dir")
+            rm -rf "dist/$dir"
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Release notes from CHANGELOG
+        run: |
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md > dist/notes.md
+          if [ ! -s dist/notes.md ]; then
+            echo "CHANGELOG.md has no entry for $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file dist/notes.md

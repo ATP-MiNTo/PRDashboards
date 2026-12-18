@@ -22,7 +22,7 @@ server. The browser and the backend are treated as if they were on different mac
 
 | Layer | Choice | Notes |
 | --- | --- | --- |
-| Backend language | Go 1.26+ (toolchain 1.27.4) | Single static binary, `net/http` with Go 1.22+ routing patterns |
+| Backend language | Go 1.26+ (toolchain 1.27.5) | Single static binary, `net/http` with Go 1.22+ routing patterns |
 | HTTP router | `net/http` `ServeMux` | No framework. Middleware chain written in `internal/api/mw` |
 | API contract | OpenAPI 3.0.3 in `api/openapi.yaml` | 3.0 because `oapi-codegen` does not support 3.1. Go types and server interface via `oapi-codegen` (strict server, pinned as a `tool` in `go.mod`), TS types via `openapi-typescript`. Generated code is committed and `pnpm gen` regenerates it |
 | GitHub client | Hand-written GraphQL over `net/http` | Queries live in `.graphql` files, embedded. REST only for merge and branch delete |
@@ -785,13 +785,14 @@ GitHub Actions on every pull request:
 5. Version check: `VERSION` changed and `CHANGELOG.md` has a dated entry for it
 6. Playwright e2e against the `e2e` build (`pnpm e2e`), plus `go vet` and `go test -race` with
    `-tags e2e`
+7. Windows: `go vet`, `go test -race ./...` and a `CGO_ENABLED=0` cross-build on `windows-latest`, and a smoke test of `scripts\start.cmd` (`scripts/windows-smoke.ps1`)
 
 ## 14. Versioning and changelog
 
 - `VERSION` at the repo root, semver. `0.x` until v1 was complete, `1.0.0` is the first complete release.
 - Every merged change bumps `VERSION` and adds a dated entry for that version at the top of
   `CHANGELOG.md`. There is no "Unreleased" section.
-- Prebuilt binaries (goreleaser) are a later item. v1 builds from source with the start scripts.
+- Releases: push the tag `vX.Y.Z` on the merge commit of the version bump. `.github/workflows/release.yml` fails unless the tag equals `VERSION`, then builds the `windows/amd64` zip with `CGO_ENABLED=0`, writes `SHA256SUMS.txt` and creates the GitHub Release with the `CHANGELOG.md` entry as notes. The binary is not signed. Linux and macOS users build from source with the start scripts. See [plans/windows-exe-build.md](plans/windows-exe-build.md).
 
 ## 15. Conventions
 

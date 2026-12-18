@@ -9,8 +9,8 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -146,7 +146,7 @@ func run(ctx context.Context, o options, e env) error {
 
 	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", o.port))
 	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if isAddrInUse(err) {
 			return fmt.Errorf("port %d is busy; stop the program using it or pass --port", o.port)
 		}
 		return fmt.Errorf("listen on 127.0.0.1:%d: %w", o.port, err)
@@ -339,13 +339,22 @@ func run(ctx context.Context, o options, e env) error {
 		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout())
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// shutdownTimeout is how long Shutdown may take. Windows kills a console process about 5 seconds
+// after its console window is closed, so stay under that there.
+func shutdownTimeout() time.Duration {
+	if runtime.GOOS == "windows" {
+		return 4 * time.Second
+	}
+	return 10 * time.Second
 }
 
 func newHTTPServer(h http.Handler, log *slog.Logger) *http.Server {

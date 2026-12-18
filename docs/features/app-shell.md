@@ -27,7 +27,7 @@ Differences from the spec:
   `session.key` file from an earlier version is imported once and deleted.
 - API schemas (from [api/openapi.yaml](../../api/openapi.yaml)): `CreateSessionRequest`
   `{launchToken}`, `Session` `{csrfToken, expiresAt, version}`, `Problem`.
-- Flags: `--port` (default 4317), `--data-dir`, `--no-browser`, and `--fake` in the e2e build only.
+- Flags: `--port` (default 4317), `--data-dir`, `--no-browser`, `--version` (prints the stamped version, `dev` when unstamped, and exits) and `--fake` in the e2e build only.
 - [homebase.json](../../homebase.json): HomeBase app protocol 1. Id `prdash`, branch `main`, the
   start script for macOS and Linux (`bash scripts/start.sh`) and Windows
   (`cmd /c scripts\start.cmd`), health path `/`, Go 1.26, Node 22 and pnpm 10, and the fixed
@@ -35,6 +35,12 @@ Differences from the spec:
   `/homebase/open`, the path HomeBase posts to for a signed-in link ([auth.md](auth.md)).
 - `VERSION` is stamped into the binary with `-ldflags "-X main.version=..."` and returned as
   `Session.version`.
+- Releases: pushing the tag `vX.Y.Z` runs [release.yml](../../.github/workflows/release.yml). It fails unless the tag equals
+  `VERSION`, builds the web export, runs `go test ./...`, cross-builds `windows/amd64` with `CGO_ENABLED=0`, zips
+  `prdash.exe`, `LICENSE` and `README.md` as `prdash_<version>_windows_amd64.zip`, writes `SHA256SUMS.txt` and creates the
+  GitHub Release with the `CHANGELOG.md` entry of that version as its notes (it fails when the entry is missing). The
+  binary is not signed; the README tells users how to check the SHA-256 and what the SmartScreen prompt means. Only
+  `windows/amd64` is published: nobody tests arm64. A published tag is never moved: fix forward with a new patch version.
 
 ## Code map
 
@@ -65,8 +71,11 @@ Web:
 
 Scripts and CI:
 
-- [scripts/start.sh](../../scripts/start.sh), [start.command](../../scripts/start.command), [start.cmd](../../scripts/start.cmd): check `VERSION` (plain `MAJOR.MINOR.PATCH`), check tools, rebuild when the source hash changed, run `bin/prdash`. Extra arguments go to the binary.
+- [scripts/start.sh](../../scripts/start.sh), [start.command](../../scripts/start.command), [start.cmd](../../scripts/start.cmd): check `VERSION` (plain `MAJOR.MINOR.PATCH`), check tools, rebuild when the source hash changed, run `bin/prdash`. Extra arguments go to the binary. Both scripts hash the same set of files: `web/`, `server/` and `api/` without `node_modules`, `.next`, `web/out/`, `server/web/`, `web/public/icons/`, `manifest.webmanifest`, `next-env.d.ts` and `*.tsbuildinfo`, plus the lockfiles. [.gitattributes](../../.gitattributes) keeps `start.cmd` CRLF and the shell scripts, `VERSION` and `.nvmrc` LF, because cmd.exe misreads a batch file with bare LF and bash fails on `\r`. The index stores `start.cmd` with LF; the working tree has CRLF on every platform.
+- [scripts/windows-smoke.ps1](../../scripts/windows-smoke.ps1): the CI job `windows-smoke` runs it on `windows-latest`. It starts `cmd /c scripts\start.cmd --port 4317 --no-browser` as HomeBase does (stdin redirected, no terminal), waits for the launch URL, requests `/`, starts a second copy to check that it finds the running one, and compares `bin\prdash.exe --version` with `VERSION`. When the runner has no keychain it accepts the exit with "no keychain is available and stdin is not a terminal" after a successful build.
+- [.github/workflows/ci.yml](../../.github/workflows/ci.yml) also has `go-windows` (`go vet`, `go test -race ./...` and a `CGO_ENABLED=0` cross-build, in `server/`) so the Windows-only code (`acl_windows.go`, `fsutil` retry, wincred) runs on every pull request.
 - [scripts/e2e.mjs](../../scripts/e2e.mjs): `pnpm e2e`, builds the web export and the e2e binary, runs Playwright.
+- [server/cmd/prdash/addrinuse_windows.go](../../server/cmd/prdash/addrinuse_windows.go) and [addrinuse_other.go](../../server/cmd/prdash/addrinuse_other.go): `isAddrInUse`.
 - [scripts/check-docs.mjs](../../scripts/check-docs.mjs), [scripts/check-version.mjs](../../scripts/check-version.mjs), [scripts/check-coverage.sh](../../scripts/check-coverage.sh).
 - [.github/workflows/ci.yml](../../.github/workflows/ci.yml): jobs `go`, `web`, `e2e`, `contract`, `docs`.
 
@@ -84,7 +93,7 @@ Scripts and CI:
    opens `http://127.0.0.1:<port>/auth/launch#t=<token>` (or prints it with `--no-browser`), exit
    0. The port comes from the file, so a second start without `--port` still finds an instance on
    another port.
-4. Lock acquired: bind `tcp4 127.0.0.1:<port>` (a busy port exits with a message), open the
+4. Lock acquired: bind `tcp4 127.0.0.1:<port>` (a busy port exits with `port N is busy; ...`; `isAddrInUse` also matches Winsock's `WSAEADDRINUSE`, which `syscall.EADDRINUSE` does not on Windows), open the
    secrets store (keychain-keyed vault, else the passphrase prompt, else exit when there is no terminal), open
    SQLite, load or create the session key, load sessions, create the `Launcher` (writes
    `launch.token` with the port), build the `netguard` client, the GitHub client and `auth.OAuth`,
@@ -106,7 +115,7 @@ Scripts and CI:
    the browser in through `openRunning` (step 3). The start scripts run `pnpm install` with
    `--config.confirm-modules-purge=false`, because pnpm otherwise aborts without a terminal when it
    wants to purge `node_modules`.
-7. SIGINT or SIGTERM: `srv.Shutdown` with a 10 s limit (the SSE hub closes its streams first), stop the poller and rotation, remove `launch.token`,
+7. SIGINT or SIGTERM (on Windows also Ctrl+C, Ctrl+Break and closing the console window, which Go maps to these): `srv.Shutdown` with a 10 s limit, 4 s on Windows because it kills a console process about 5 s after the window is closed (`shutdownTimeout`; the SSE hub closes its streams first), stop the poller and rotation, remove `launch.token`,
    release the lock.
 
 ## Outside calls
@@ -138,7 +147,7 @@ None.
 
 ## Tests
 
-- [server/cmd/prdash/main_test.go](../../server/cmd/prdash/main_test.go): flags, data dir modes, private file refusal, browser commands, start, shutdown cleanup, second instance reading the port from the launch file, busy port, bind address, server timeouts, restart with sessions kept, legacy key import, no-terminal exit, file backend.
+- [server/cmd/prdash/main_test.go](../../server/cmd/prdash/main_test.go): flags, data dir modes, private file refusal, browser commands, start, shutdown cleanup, second instance reading the port from the launch file, busy port (`isAddrInUse`, also on Windows), `--version`, shutdown timeout, bind address, server timeouts, restart with sessions kept, legacy key import, no-terminal exit, file backend.
 - [e2e/](../../e2e/playwright.config.ts): Playwright specs, see [auth.md](auth.md).
 - [server/internal/api/static_test.go](../../server/internal/api/static_test.go): static serving, redirect, 404 page, empty embed fallback.
 - [server/internal/api/api_test.go](../../server/internal/api/api_test.go): launch flow end to end.
