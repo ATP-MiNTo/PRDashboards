@@ -622,7 +622,9 @@ Started by the user, never by a timer or a browser tab. Per calendar month windo
 
 - GitHub: when `remaining` falls under 10% of the limit, the interval doubles until `resetAt`.
   On `403` or `429` with `Retry-After` or `x-ratelimit-reset`, wait that long. Secondary limits use
-  exponential backoff with jitter (base 2 s, max 5 min).
+  exponential backoff with jitter (base 2 s, max 5 min). A `503` is repeated for searches, merges
+  and deletes, but not for a POST to a REST endpoint (the review), which may have been processed:
+  that call repeats only on `429` and on `403` with a wait hint or an used up primary limit.
 - Jira: on `429` or `503`, honour `Retry-After`, otherwise exponential backoff with jitter.
 - At most 4 parallel outbound requests per provider (`netguard`). The retry loop is the shared
   package `internal/backoff`: honours `Retry-After` and the GitHub reset header, otherwise

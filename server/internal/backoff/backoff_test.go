@@ -95,6 +95,51 @@ func TestRetryable(t *testing.T) {
 	}
 }
 
+func TestRateLimitedLeavesOut503(t *testing.T) {
+	cases := []struct {
+		name string
+		r    *http.Response
+		want bool
+	}{
+		{"200", resp(200), false},
+		{"429", resp(429), true},
+		{"503", resp(503), false},
+		{"500", resp(500), false},
+		{"plain 403", resp(403), false},
+		{"403 retry-after", resp(403, "Retry-After", "10"), true},
+		{"403 primary limit", resp(403, "X-RateLimit-Remaining", "0", "X-RateLimit-Reset", "1"), true},
+		{"403 remaining but no reset", resp(403, "X-RateLimit-Remaining", "0"), false},
+	}
+	for _, c := range cases {
+		if got := backoff.RateLimited(c.r); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestDoIfRepeatsOnlyWhatTheTestAccepts(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		code  int
+		retry func(*http.Response) bool
+		calls int
+	}{
+		{"503 with Retryable", 503, backoff.Retryable, 5},
+		{"503 with RateLimited", 503, backoff.RateLimited, 1},
+		{"429 with RateLimited", 429, backoff.RateLimited, 5},
+	} {
+		r := newRig(0)
+		calls := 0
+		got, err := r.p.DoIf(context.Background(), c.retry, func(context.Context) (*http.Response, error) {
+			calls++
+			return resp(c.code), nil
+		})
+		if err != nil || got.StatusCode != c.code || calls != c.calls {
+			t.Errorf("%s: %v %v, %d calls, want %d", c.name, got, err, calls, c.calls)
+		}
+	}
+}
+
 func TestDelayExponentialWithJitterAndCap(t *testing.T) {
 	r := newRig(0)
 	var got []time.Duration

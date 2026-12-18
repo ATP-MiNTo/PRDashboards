@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -252,5 +253,62 @@ func TestMarkReadyErrors(t *testing.T) {
 			c.Backoff = noWait
 			tt.check(t, c.MarkReady(context.Background(), "tok", "PR_1"))
 		})
+	}
+}
+
+func TestSubmitReviewIsSentOnceOn503ButRetriedOnRateLimit(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		code  int
+		hdr   string
+		calls int
+		ok    bool
+	}{
+		{"503 may have been processed", http.StatusServiceUnavailable, "", 1, false},
+		{"429 was refused", http.StatusTooManyRequests, "Retry-After", 2, true},
+		{"403 with a wait hint was refused", http.StatusForbidden, "Retry-After", 2, true},
+	} {
+		calls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			if calls == 1 {
+				if c.hdr != "" {
+					w.Header().Set(c.hdr, "1")
+				}
+				w.WriteHeader(c.code)
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":1,"state":"APPROVED"}`)
+		}))
+		cl := client(srv)
+		cl.Backoff = noWait
+		err := cl.SubmitReview(context.Background(), "tok", "acme/web", 7, github.ReviewApprove, reviewSHA, "")
+		srv.Close()
+		if calls != c.calls || (err == nil) != c.ok {
+			t.Errorf("%s: %d calls (want %d), err %v", c.name, calls, c.calls, err)
+		}
+	}
+}
+
+func TestGraphQLSearchIsRetriedOn503(t *testing.T) {
+	var calls atomic.Int32
+	var failed atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		if failed.CompareAndSwap(false, true) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page(nil, 0, 4900, 1, nil).body)
+	}))
+	defer srv.Close()
+	cl := client(srv)
+	cl.Backoff = noWait
+	if _, err := cl.SearchOpen(context.Background(), "tok"); err != nil {
+		t.Fatal(err)
+	}
+	if n := calls.Load(); n < 2 || !failed.Load() {
+		t.Fatalf("the 503 was not retried: %d calls", n)
 	}
 }

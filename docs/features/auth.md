@@ -69,7 +69,7 @@ Server:
 - [server/internal/auth/tokens.go](../../server/internal/auth/tokens.go): token blob types, method constants, `ValidSlug`, `validSite`, errors.
 - [server/internal/github/github.go](../../server/internal/github/github.go): `Client.Viewer`, `HasScope`, `OrgBlocked`, `PermissionError`, `Classify`, SSO header parsing. A FORBIDDEN that only says the token lacks a permission is a `PermissionError`, not an organization block ([merge-and-transition.md](merge-and-transition.md)).
 - [server/internal/netguard/netguard.go](../../server/internal/netguard/netguard.go): `Guard`, the only HTTP client the providers use. [allow_e2e.go](../../server/internal/netguard/allow_e2e.go) adds loopback hosts in the e2e build only.
-- [server/internal/backoff/backoff.go](../../server/internal/backoff/backoff.go): `Policy`, `Do`, `Retryable`, `Hint`, `Delay`.
+- [server/internal/backoff/backoff.go](../../server/internal/backoff/backoff.go): `Policy`, `Do`, `DoIf`, `Retryable`, `RateLimited`, `Hint`, `Delay`.
 - [server/internal/api/handlers_oauth.go](../../server/internal/api/handlers_oauth.go): `oauthStart`, `oauthCallback`, `CompleteOAuth`.
 - [server/internal/api/handlers_accounts.go](../../server/internal/api/handlers_accounts.go): setup, accounts, check, disconnect. [handlers_tokens.go](../../server/internal/api/handlers_tokens.go): `PUT /api/github/pat` and the token routes.
 - [server/internal/auth/launch.go](../../server/internal/auth/launch.go): `Launcher`, with `Issue` for the tokens handed to HomeBase. [server/internal/api/handlers_homebase.go](../../server/internal/api/handlers_homebase.go): `homeBaseOpen`, the `POST /homebase/open` handler.
@@ -156,7 +156,8 @@ minimum, hosts `github.com`, `api.github.com`, `auth.atlassian.com`, `api.atlass
 - Atlassian: token exchange and `accessible-resources` (once per sign-in), token refresh (at most
   once per hour of use, one at a time).
 - Rate limits and `5xx` use `backoff.Do`: `Retry-After` first, else exponential backoff with
-  jitter, a few attempts. `netguard` allows 4 concurrent requests per provider, a 10 s dial and a
+  jitter, a few attempts. A POST to a GitHub REST endpoint (the review) uses `backoff.DoIf` with
+  `backoff.RateLimited`, which leaves out `503` because GitHub may have processed the request. `netguard` allows 4 concurrent requests per provider, a 10 s dial and a
   30 s client timeout.
 
 ## Rules and invariants
